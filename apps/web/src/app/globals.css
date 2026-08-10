@@ -923,11 +923,35 @@ a {
 .matrix {
   display: flex;
   flex-direction: column;
+  /* Viele Gütestufen: horizontal scrollen statt Spalten zu quetschen. */
+  overflow-x: auto;
+}
+/* Spaltenkopf einer Gütestufe: Beschriftung + Verwalten-Aktionen. */
+.level-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.level-head-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.level-head-acts {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.level-head-acts .btn-icon {
+  padding: 2px 4px;
+  font-size: 12px;
 }
 .matrix-header,
 .matrix-row {
   display: grid;
-  grid-template-columns: 180px 1fr 1fr 1fr 52px;
+  /* Spaltenraster folgt der Anzahl frei definierter Gütestufen (per Inline-Variable). */
+  grid-template-columns: 180px var(--matrix-levels, 1fr 1fr 1fr) 52px;
   border-bottom: 1px solid var(--border);
 }
 .matrix-header {
@@ -2349,7 +2373,7 @@ button.hm-cell {
   }
   .matrix-header,
   .matrix-row {
-    grid-template-columns: 120px 1fr 1fr 1fr 40px;
+    grid-template-columns: 120px var(--matrix-levels, 1fr 1fr 1fr) 40px;
   }
 }
 @media (max-width: 420px) {

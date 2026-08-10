@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import SubmissionGrader from './SubmissionGrader';
 import TeacherAttachGrader from './TeacherAttachGrader';
 import { useToast } from './ToastProvider';
-import { useI18n, localized } from '../lib/i18n';
+import { useI18n, localized, levelLabel } from '../lib/i18n';
 import {
   matrix as matrixApi,
   type MatrixResponse,
@@ -12,8 +12,6 @@ import {
   type CompetenceField,
 } from '../lib/api';
 import { usePluginTabs } from '../plugins/usePluginTabs';
-
-const LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
 
 function chipIcon(status?: string): string {
   switch (status) {
@@ -90,6 +88,8 @@ export default function StudentMatrixViewer({
   }, [onClose, gradingSubId, attachView]);
 
   const bands: Band[] = matrix?.matrix?.bands ?? [];
+  // Spalten der Matrix: frei definierte Gütestufen (beliebig viele).
+  const levels = matrix?.matrix?.levels ?? [];
 
   return (
     <div className="modal-overlay">
@@ -155,6 +155,7 @@ export default function StudentMatrixViewer({
               enrollmentId={enrollmentId}
               evidenceTitle={attachView.evidenceTitle}
               displayName={displayName}
+              levels={levels}
               maxPoints={attachView.maxPoints}
               existingSubmissionId={attachView.submissionId}
               onBack={() => {
@@ -176,8 +177,8 @@ export default function StudentMatrixViewer({
                 <thead>
                   <tr>
                     <th>{t('mx.band')}</th>
-                    {LEVELS.map((lvl) => (
-                      <th key={lvl}>{t(`level.${lvl}`)}</th>
+                    {levels.map((lvl) => (
+                      <th key={lvl.id}>{levelLabel(lvl, locale)}</th>
                     ))}
                   </tr>
                 </thead>
@@ -190,12 +191,14 @@ export default function StudentMatrixViewer({
                           <div className="band-desc">{localized(band.description, locale)}</div>
                         )}
                       </td>
-                      {LEVELS.map((lvl) => {
-                        const field = band.fields.find((f: CompetenceField) => f.level === lvl);
+                      {levels.map((lvl) => {
+                        const field = band.fields.find(
+                          (f: CompetenceField) => f.levelId === lvl.id,
+                        );
                         const evidences = field?.evidences ?? [];
                         const descText = localized(field?.descriptor?.text, locale);
                         return (
-                          <td key={lvl} className="smatrix-cell">
+                          <td key={lvl.id} className="smatrix-cell">
                             {descText ? (
                               <>
                                 <span className="field-code">{field!.code}</span>

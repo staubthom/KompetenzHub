@@ -178,7 +178,17 @@ check('Export ist gültiges ZIP', !!zip);
 const manifestEntry = zip?.getEntry('matrix.json');
 check('ZIP enthält matrix.json', !!manifestEntry);
 const manifest = manifestEntry ? JSON.parse(manifestEntry.getData().toString('utf8')) : {};
-check('Manifest schemaVersion=1', manifest.schemaVersion === 1);
+check('Manifest schemaVersion=2', manifest.schemaVersion === 2);
+check(
+  'Manifest listet die frei definierten Gütestufen',
+  Array.isArray(manifest.levels) && manifest.levels.length >= 1,
+);
+check(
+  'Felder referenzieren die Stufen über levelCode',
+  (manifest.bands ?? []).every((b) =>
+    (b.fields ?? []).every((f) => manifest.levels.some((l) => l.code === f.levelCode)),
+  ),
+);
 check(
   'Manifest listet 2 Assets (Bild + Anhang)',
   Array.isArray(manifest.assets) && manifest.assets.length === 2,
@@ -276,6 +286,52 @@ badVersionZip.addFile(
 const badVersion = await importZip(badVersionZip.toBuffer(), teacher);
 check('Falsche Schema-Version → 400', badVersion.status === 400);
 
+// ── Rückwärtskompatibilität: v1-Paket (fixe Gütestufen) ───────────
+const v1Zip = new AdmZip();
+v1Zip.addFile(
+  'matrix.json',
+  Buffer.from(
+    JSON.stringify({
+      schemaVersion: 1,
+      kind: 'matrix-export',
+      assets: [],
+      module: { number: `v1-${Date.now()}`, title: { de: 'Altes Paket' }, description: {} },
+      actionGoals: [{ code: '1', text: { de: 'Ziel' }, sortOrder: 1 }],
+      bands: [
+        {
+          code: 'A1',
+          description: { de: 'Band' },
+          weight: 1,
+          sortOrder: 1,
+          actionGoalCodes: ['1'],
+          fields: [
+            { level: 'BEGINNER', code: 'A1B', descriptor: { de: 'kann einfaches' } },
+            { level: 'ADVANCED', code: 'A1A', descriptor: null },
+          ],
+        },
+      ],
+      evidences: [],
+      learningPaths: [],
+    }),
+  ),
+);
+const v1Import = await importZip(v1Zip.toBuffer(), teacher);
+check('v1-Paket importierbar → 201', v1Import.status === 201, `status=${v1Import.status}`);
+const v1Mod = v1Import.body?.moduleId
+  ? await req('GET', `/modules/${v1Import.body.moduleId}`, null, teacher)
+  : { body: null };
+const v1Levels = v1Mod.body?.matrix?.levels ?? [];
+check(
+  'v1-Import legt die drei Standardstufen an',
+  v1Levels.length === 3 && v1Levels[0]?.code === 'L1' && v1Levels[2]?.code === 'L3',
+);
+const v1Fields = v1Mod.body?.matrix?.bands?.[0]?.fields ?? [];
+check(
+  'v1-Felder auf die neuen Stufen abgebildet',
+  v1Fields.some((f) => f.levelId === v1Levels[0]?.id) &&
+    v1Fields.some((f) => f.levelId === v1Levels[2]?.id),
+);
+
 // ── RBAC ──────────────────────────────────────────────────────────
 const expForbidden = await exportZip(matrixId, student);
 check('Lernende:r → Export 403', expForbidden.status === 403);
@@ -285,6 +341,8 @@ check('Lernende:r → Import 403', impForbidden.status === 403);
 // ── Aufräumen ─────────────────────────────────────────────────────
 await req('DELETE', `/modules/${moduleId}`, null, teacher);
 if (imp.body?.moduleId) await req('DELETE', `/modules/${imp.body.moduleId}`, null, teacher);
+if (v1Import.body?.moduleId)
+  await req('DELETE', `/modules/${v1Import.body.moduleId}`, null, teacher);
 await cleanupUsers(BASE);
 
 console.log(`\nErgebnis: ${ok} OK, ${fail} FAIL`);

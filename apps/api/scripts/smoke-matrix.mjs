@@ -151,7 +151,7 @@ check('GET /modules/:id/matrix → 200', matrix.status === 200);
 check('Matrix enthält Band', matrix.body?.matrix?.bands?.length >= 1);
 
 // ── FA-04: Deskriptor ─────────────────────────────────────────────
-const fieldId = createBand.body?.fields?.[0]?.id; // erstes Feld (BEGINNER)
+const fieldId = createBand.body?.fields?.[0]?.id; // erstes Feld (erste Gütestufe)
 check('Feld-ID vorhanden', !!fieldId);
 
 const putDesc = await req(

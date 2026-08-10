@@ -7,7 +7,7 @@ import AppShell from '../../../components/AppShell';
 import TrashIcon from '../../../components/TrashIcon';
 import FieldEvidenceModal from '../../../components/FieldEvidenceModal';
 import { useToast } from '../../../components/ToastProvider';
-import { useI18n } from '../../../lib/i18n';
+import { useI18n, localized, levelLabel } from '../../../lib/i18n';
 import {
   modules,
   actionGoals,
@@ -18,9 +18,8 @@ import {
   type Band,
   type ActionGoal,
   type CompetenceField,
+  type MatrixLevel,
 } from '../../../lib/api';
-
-const LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
 
 /** Kurzes Abgabedatum (TT.MM.JJ) für die Chip-Anzeige – wie in der Lernenden-Matrix. */
 function shortDate(iso: string): string {
@@ -37,7 +36,7 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
   const id = unwrappedParams.id;
   const router = useRouter();
   const toast = useToast();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [mod, setMod] = useState<ModuleDetail | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -54,6 +53,11 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
   const [addingGoal, setAddingGoal] = useState(false);
   const [goalForm, setGoalForm] = useState({ code: '', text: '' });
   const [editGoal, setEditGoal] = useState<{ id: string; code: string; text: string } | null>(null);
+
+  // Gütestufen (Matrix-Spalten): Anzahl und Beschriftung sind frei definierbar.
+  const [editLevel, setEditLevel] = useState<{ id: string; code: string; label: string } | null>(
+    null,
+  );
 
   // Bänder
   const [addingBand, setAddingBand] = useState(false);
@@ -219,6 +223,60 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
     setFn(ids.includes(goalId) ? ids.filter((g) => g !== goalId) : [...ids, goalId]);
   }
 
+  // ── Gütestufen (Matrix-Spalten) ──────────────────────────────────
+
+  /** Neue Stufe rechts anfügen – der Server legt für jedes Band ein Feld an. */
+  async function handleAddLevel() {
+    if (!mod?.matrix) return;
+    try {
+      await matrixApi.createLevel(mod.matrix.id, {});
+      await load();
+    } catch (e: unknown) {
+      showError(e);
+    }
+  }
+
+  async function handleSaveLevel() {
+    if (!editLevel) return;
+    const code = editLevel.code.trim();
+    if (!code) return;
+    try {
+      await matrixApi.updateLevel(editLevel.id, {
+        code,
+        label: { de: editLevel.label.trim() },
+      });
+      setEditLevel(null);
+      await load();
+    } catch (e: unknown) {
+      showError(e);
+    }
+  }
+
+  async function handleRemoveLevel(level: MatrixLevel) {
+    if (!confirm(t('level.removeConfirm').replace('{name}', levelLabel(level, locale)))) return;
+    try {
+      await matrixApi.removeLevel(level.id);
+      await load();
+    } catch (e: unknown) {
+      showError(e);
+    }
+  }
+
+  /** Stufe um eine Position verschieben – tauscht die sortOrder mit der Nachbarstufe. */
+  async function handleMoveLevel(index: number, delta: number) {
+    const list = mod?.matrix?.levels ?? [];
+    const a = list[index];
+    const b = list[index + delta];
+    if (!a || !b) return;
+    try {
+      await matrixApi.updateLevel(a.id, { sortOrder: b.sortOrder });
+      await matrixApi.updateLevel(b.id, { sortOrder: a.sortOrder });
+      await load();
+    } catch (e: unknown) {
+      showError(e);
+    }
+  }
+
   async function handleAddBand(e: React.FormEvent) {
     e.preventDefault();
     if (!bandForm.code || !mod?.matrix) return;
@@ -340,6 +398,8 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
   }
 
   const bands: Band[] = mod.matrix?.bands ?? [];
+  // Spalten der Matrix: frei definierte Gütestufen (Anzahl und Beschriftung frei).
+  const levels: MatrixLevel[] = mod.matrix?.levels ?? [];
   const goals: ActionGoal[] = mod.actionGoals;
 
   return (
@@ -575,6 +635,9 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
                 Σ {pointsTotal} {t('common.points')}
               </span>
             )}
+            <button className="btn sm" onClick={() => void handleAddLevel()} disabled={!mod.matrix}>
+              {t('level.add')}
+            </button>
             <button
               className="btn sm"
               onClick={() => setAddingBand(true)}
@@ -589,6 +652,44 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
           <div className="empty">
             <p>{t('me.needGoalsFirst')}</p>
           </div>
+        )}
+
+        {editLevel && (
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSaveLevel();
+            }}
+          >
+            <div style={{ display: 'flex', gap: 8 }}>
+              <label style={{ width: 130 }}>
+                {t('level.code')}
+                <input
+                  required
+                  placeholder="z. B. A1.1"
+                  value={editLevel.code}
+                  onChange={(e) => setEditLevel((l) => l && { ...l, code: e.target.value })}
+                />
+              </label>
+              <label style={{ flex: 1 }}>
+                {t('level.label')}
+                <input
+                  placeholder={t('common.optional')}
+                  value={editLevel.label}
+                  onChange={(e) => setEditLevel((l) => l && { ...l, label: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn" onClick={() => setEditLevel(null)}>
+                {t('common.cancel')}
+              </button>
+              <button type="submit" className="btn primary">
+                {t('common.save')}
+              </button>
+            </div>
+          </form>
         )}
 
         {addingBand && (
@@ -660,11 +761,62 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
             <p>{t('me.noBands')}</p>
           </div>
         ) : (
-          <div className="matrix">
+          <div
+            className="matrix"
+            // Spaltenraster folgt der Anzahl frei definierter Gütestufen.
+            style={
+              {
+                '--matrix-levels': `repeat(${Math.max(levels.length, 1)}, minmax(200px, 1fr))`,
+              } as React.CSSProperties
+            }
+          >
             <div className="matrix-header">
               <div>{t('me.colBand')}</div>
-              {LEVELS.map((lvl) => (
-                <div key={lvl}>{t(`level.${lvl}`)}</div>
+              {levels.map((lvl, li) => (
+                <div key={lvl.id} className="level-head">
+                  <span className="level-head-name" title={lvl.code}>
+                    {levelLabel(lvl, locale)}
+                  </span>
+                  <span className="level-head-acts">
+                    <button
+                      className="btn-icon"
+                      title={t('level.moveLeft')}
+                      disabled={li === 0}
+                      onClick={() => void handleMoveLevel(li, -1)}
+                    >
+                      ←
+                    </button>
+                    <button
+                      className="btn-icon"
+                      title={t('level.moveRight')}
+                      disabled={li === levels.length - 1}
+                      onClick={() => void handleMoveLevel(li, 1)}
+                    >
+                      →
+                    </button>
+                    <button
+                      className="btn-icon"
+                      title={t('level.edit')}
+                      onClick={() =>
+                        setEditLevel({
+                          id: lvl.id,
+                          code: lvl.code,
+                          label: localized(lvl.label, locale),
+                        })
+                      }
+                    >
+                      ✎
+                    </button>
+                    <button
+                      className="btn-icon"
+                      title={levels.length <= 1 ? t('level.lastOne') : t('level.remove')}
+                      disabled={levels.length <= 1}
+                      onClick={() => void handleRemoveLevel(lvl)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </span>
+                </div>
               ))}
               <div></div>
             </div>
@@ -683,9 +835,9 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
                   </div>
                 </div>
 
-                {LEVELS.map((lvl) => {
-                  const field = band.fields.find((f) => f.level === lvl);
-                  if (!field) return <div key={lvl} className="level-col" />;
+                {levels.map((lvl) => {
+                  const field = band.fields.find((f) => f.levelId === lvl.id);
+                  if (!field) return <div key={lvl.id} className="level-col" />;
                   const isEditing = editingDesc?.fieldId === field.id;
                   return (
                     <div key={field.id} className="level-col">
@@ -770,7 +922,7 @@ export default function ModuleDetailPage({ params }: { params: Promise<{ id: str
                               onClick={() =>
                                 setEvidenceField({
                                   id: field.id,
-                                  label: `${band.code} · ${t(`level.${field.level}`)}`,
+                                  label: `${band.code} · ${levelLabel(lvl, locale)}`,
                                 })
                               }
                             >

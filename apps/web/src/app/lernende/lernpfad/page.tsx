@@ -5,7 +5,7 @@ import Link from 'next/link';
 import AppShell from '../../../components/AppShell';
 import EvidenceSubmitPanel from '../../../components/EvidenceSubmitPanel';
 import { useToast } from '../../../components/ToastProvider';
-import { useI18n, localized } from '../../../lib/i18n';
+import { useI18n, localized, levelLabel } from '../../../lib/i18n';
 import {
   classes,
   learningPaths,
@@ -197,7 +197,9 @@ export default function LernpfadPage() {
                     </div>
                     <div className="body">
                       <div className="ti">
-                        {s.code} — {localized(s.descriptor, locale) || t(`level.${s.level}`)}
+                        {s.code} —{' '}
+                        {localized(s.descriptor, locale) ||
+                          levelLabel({ code: s.levelCode, label: s.levelLabel }, locale)}
                       </div>
                       <div className="meta">
                         {s.isNext ? t('path.yourNext') : ''}

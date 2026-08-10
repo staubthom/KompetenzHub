@@ -104,7 +104,7 @@ export class ExpertTalkService {
         bands: {
           orderBy: { sortOrder: 'asc' },
           include: {
-            fields: { orderBy: { level: 'asc' }, include: { descriptor: true } },
+            fields: { orderBy: { level: { sortOrder: 'asc' } }, include: { descriptor: true } },
           },
         },
       },

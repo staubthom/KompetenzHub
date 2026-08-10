@@ -77,6 +77,9 @@ const mod = await req('POST', '/modules', { number: modNum, title: { de: 'CA-Mod
 const moduleId = mod.body?.id;
 const det = await req('GET', `/modules/${moduleId}`, null, teacher);
 const matrixId = det.body?.matrix?.id;
+// Gütestufen sind frei definierbar – IDs aus der Matrix beziehen statt fixer Enum-Werte.
+const levels = det.body?.matrix?.levels ?? [];
+const levelId = (code) => levels.find((l) => l.code === code)?.id ?? null;
 const hz = await req(
   'POST',
   `/modules/${moduleId}/action-goals`,
@@ -110,7 +113,7 @@ const submissionId = sub.body?.submissionId;
 await req(
   'POST',
   `/submissions/${submissionId}/evaluation`,
-  { points: 16, level: 'ADVANCED', feedback: 'Gut gemacht.' },
+  { points: 16, levelId: levelId('L3'), feedback: 'Gut gemacht.' },
   teacher,
 );
 check('Setup vollständig', !!classId && !!submissionId);
@@ -172,7 +175,7 @@ check('ZIP enthält class-archive.json', !!manifestEntry);
 const manifest = manifestEntry ? JSON.parse(manifestEntry.getData().toString('utf8')) : {};
 check(
   'Manifest: kind + schemaVersion',
-  manifest.kind === 'class-archive' && manifest.schemaVersion === 1,
+  manifest.kind === 'class-archive' && manifest.schemaVersion === 2,
 );
 const en0 = manifest.enrollments?.[0];
 const sub0 = en0?.submissions?.[0];
@@ -184,7 +187,11 @@ check(
   'Export enthält Bewertung + Feedback',
   sub0?.evaluation?.points === 16 &&
     sub0?.evaluation?.feedback === 'Gut gemacht.' &&
-    sub0?.evaluation?.achievedLevel === 'ADVANCED',
+    sub0?.evaluation?.achievedLevelCode === 'L3',
+);
+check(
+  'Export enthält die frei definierten Gütestufen',
+  Array.isArray(manifest.levels) && manifest.levels.some((l) => l.code === 'L3'),
 );
 check('Export enthält Verlauf', Array.isArray(sub0?.history) && sub0.history.length >= 1);
 

@@ -59,12 +59,6 @@ enum ModuleStatus {
   ARCHIVED
 }
 
-enum CompetenceLevel {
-  BEGINNER
-  INTERMEDIATE
-  ADVANCED
-}
-
 enum ClassStatus {
   ACTIVE
   ARCHIVED
@@ -88,13 +82,6 @@ enum SubmissionStatus {
   GRADED
   REJECTED
   EXPIRED
-}
-
-enum AchievedLevel {
-  NOT_MET
-  BEGINNER
-  INTERMEDIATE
-  ADVANCED
 }
 
 enum EvaluationChangeType {
@@ -364,6 +351,33 @@ model CompetenceMatrix {
   module Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   bands  CompetenceBand[]
   paths  LearningPath[]
+  levels MatrixLevel[]
+}
+
+/// Frei definierbare Gütestufe einer Matrix (ersetzt das frühere fixe Enum
+/// BEGINNER/INTERMEDIATE/ADVANCED). Anzahl und Beschriftung sind pro Matrix frei
+/// (z. B. "A1.1", "Stufe 1"). `code` ist der stabile Schlüssel für ZIP/Referenzen.
+model MatrixLevel {
+  id        String   @id @default(uuid())
+  matrixId  String
+  code      String // stabiler Schlüssel, z. B. "L1"
+  label     Json     @default("{}") // i18n {de,fr,it,en} – frei beschriftbar
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  matrix CompetenceMatrix  @relation(fields: [matrixId], references: [id], onDelete: Cascade)
+  fields CompetenceField[]
+
+  // Bewertungen referenzieren die Stufe. Wird eine Stufe gelöscht, verlieren
+  // bestehende Bewertungen ihre Stufe (= "nicht erfüllt"), bleiben aber erhalten.
+  evidences     CompetenceEvidence[]
+  evaluations   Evaluation[]
+  history       EvaluationHistory[]
+  aiAssessments AiAssessment[]
+
+  @@unique([matrixId, code])
+  @@index([matrixId])
 }
 
 model CompetenceBand {
@@ -395,20 +409,22 @@ model BandActionGoal {
 }
 
 model CompetenceField {
-  id        String          @id @default(uuid())
+  id        String   @id @default(uuid())
   bandId    String
-  level     CompetenceLevel
+  levelId   String
   code      String // generiert, z. B. "A1B"
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   band       CompetenceBand     @relation(fields: [bandId], references: [id], onDelete: Cascade)
+  level      MatrixLevel        @relation(fields: [levelId], references: [id], onDelete: Cascade)
   descriptor Descriptor?
   evidences  EvidenceField[]
   pathSteps  LearningPathStep[]
 
-  @@unique([bandId, level])
+  @@unique([bandId, levelId])
   @@index([bandId])
+  @@index([levelId])
 }
 
 model Descriptor {
@@ -501,30 +517,32 @@ model Enrollment {
 // ============================================================
 
 model CompetenceEvidence {
-  id            String           @id @default(uuid())
+  id            String       @id @default(uuid())
   tenantId      String
   moduleId      String
   type          EvidenceType
-  title         Json             @default("{}") // i18n
-  instructions  Json             @default("{}") // i18n
-  maxPoints     Decimal?         @db.Decimal(6, 2)
-  targetLevel   CompetenceLevel?
-  isVisible     Boolean          @default(false)
+  title         Json         @default("{}") // i18n
+  instructions  Json         @default("{}") // i18n
+  maxPoints     Decimal?     @db.Decimal(6, 2)
+  targetLevelId String?
+  isVisible     Boolean      @default(false)
+
   availableFrom DateTime?
   dueAt         DateTime?
-  sortOrder     Int              @default(0)
-  config        Json             @default("{}") // Upload-Constraints (Datei/Link/Text)
+  sortOrder     Int       @default(0)
+  config        Json      @default("{}") // Upload-Constraints (Datei/Link/Text)
 
   // Bewertungskriterien für die KI-Assistenz (FA-70/72). Nur für Lehrpersonen
   // sichtbar – NIE in Lernenden-Views ausgeben.
-  rubricKey     String? // S3-Key des hochgeladenen Dokuments
-  rubricName    String? // Originaldateiname für die Anzeige
-  rubricText    String? // extrahierter Text, geht in den KI-Prompt
+  rubricKey  String? // S3-Key des hochgeladenen Dokuments
+  rubricName String? // Originaldateiname für die Anzeige
+  rubricText String? // extrahierter Text, geht in den KI-Prompt
 
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   module      Module          @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  targetLevel MatrixLevel?    @relation(fields: [targetLevelId], references: [id], onDelete: SetNull)
   fields      EvidenceField[]
   submissions Submission[]
 
@@ -570,36 +588,43 @@ model Submission {
 // ============================================================
 
 model Evaluation {
-  id              String         @id @default(uuid())
-  submissionId    String         @unique
+  id              String   @id @default(uuid())
+  submissionId    String   @unique
   evaluatorId     String
-  achievedLevel   AchievedLevel?
-  points          Decimal?       @db.Decimal(6, 2)
-  feedback        String         @default("")
-  rejectionReason String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  achievedLevelId String? // null = nicht erfüllt (ersetzt AchievedLevel.NOT_MET)
+  points          Decimal? @db.Decimal(6, 2)
 
-  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  evaluator  User       @relation(fields: [evaluatorId], references: [id], onDelete: Cascade)
+  feedback        String   @default("")
+  rejectionReason String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  submission    Submission   @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  evaluator     User         @relation(fields: [evaluatorId], references: [id], onDelete: Cascade)
+  achievedLevel MatrixLevel? @relation(fields: [achievedLevelId], references: [id], onDelete: SetNull)
+
+  @@index([achievedLevelId])
 }
 
 /// Append-only Bewertungshistorie (FA-65): jede Aktion erzeugt einen unveränderlichen Eintrag.
 model EvaluationHistory {
-  id            String               @id @default(uuid())
-  submissionId  String
-  changedById   String
-  changeType    EvaluationChangeType
-  achievedLevel AchievedLevel?
-  points        Decimal?             @db.Decimal(6, 2)
-  feedback      String?
-  source        EvaluationSource     @default(TEACHER)
-  createdAt     DateTime             @default(now())
+  id              String               @id @default(uuid())
+  submissionId    String
+  changedById     String
+  changeType      EvaluationChangeType
+  achievedLevelId String? // null = nicht erfüllt (Snapshot der Stufe zum Zeitpunkt)
+  points          Decimal?             @db.Decimal(6, 2)
 
-  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  changedBy  User       @relation(fields: [changedById], references: [id], onDelete: Cascade)
+  feedback  String?
+  source    EvaluationSource @default(TEACHER)
+  createdAt DateTime         @default(now())
+
+  submission    Submission   @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  changedBy     User         @relation(fields: [changedById], references: [id], onDelete: Cascade)
+  achievedLevel MatrixLevel? @relation(fields: [achievedLevelId], references: [id], onDelete: SetNull)
 
   @@index([submissionId, createdAt])
+  @@index([achievedLevelId])
 }
 
 // ============================================================
@@ -703,17 +728,21 @@ model AiConfig {
 /// KI-Bewertungsvorschlag zu einer Einreichung (FA-70). Reiner Vorschlag – die
 /// finale Bewertung (Evaluation) trifft immer die Lehrperson (Override-Prinzip).
 model AiAssessment {
-  id              String         @id @default(uuid())
-  submissionId    String
-  createdById     String
-  suggestedPoints Decimal?       @db.Decimal(6, 2)
-  suggestedLevel  AchievedLevel?
-  feedback        String         @default("")
-  reasoning       Json           @default("[]") // [{ criterion, comment }]
-  model           String?
-  createdAt       DateTime       @default(now())
+  id               String   @id @default(uuid())
+  submissionId     String
+  createdById      String
+  suggestedPoints  Decimal? @db.Decimal(6, 2)
+  suggestedLevelId String? // null = nicht erfüllt (Vorschlag)
+  feedback         String   @default("")
+
+  reasoning Json     @default("[]") // [{ criterion, comment }]
+  model     String?
+  createdAt DateTime @default(now())
+
+  suggestedLevel MatrixLevel? @relation(fields: [suggestedLevelId], references: [id], onDelete: SetNull)
 
   @@index([submissionId, createdAt])
+  @@index([suggestedLevelId])
 }
 
 // ============================================================

@@ -10,7 +10,7 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { AchievedLevel, Role } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { CurrentUser, Roles } from '../auth/decorators';
 import type { RequestContext } from '../common/request-context';
 import { EvidenceService } from './evidence.service';
@@ -91,7 +91,7 @@ export class EvidenceController {
       fileKey?: string;
       fileName?: string;
       points?: number;
-      level?: AchievedLevel;
+      levelId?: string | null;
       feedback?: string;
     },
     @CurrentUser() user: RequestContext,

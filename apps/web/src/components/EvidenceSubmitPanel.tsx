@@ -13,7 +13,7 @@ import Celebration, { randomEffect } from './Celebration';
 import ExpertTalkChat from './ExpertTalkChat';
 import TrashIcon from './TrashIcon';
 import { useToast } from './ToastProvider';
-import { useI18n, localized } from '../lib/i18n';
+import { useI18n, localized, levelLabel } from '../lib/i18n';
 
 interface PendingFile {
   key: string;
@@ -309,7 +309,7 @@ export default function EvidenceSubmitPanel({
               {' '}
               · {sub.points}
               {ev.maxPoints ? ` / ${ev.maxPoints}` : ''} {t('common.points')}
-              {sub.achievedLevel ? ` · ${t(`level.${sub.achievedLevel}`)}` : ''}
+              {sub.achievedLevel ? ` · ${levelLabel(sub.achievedLevel, locale)}` : ''}
             </span>
           )}
           {sub.status === 'GRADED' && sub.feedback && (

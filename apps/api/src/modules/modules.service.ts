@@ -8,6 +8,16 @@ import { ClassStatus, ModuleStatus, Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageObjectsService } from '../storage/storage-objects.service';
 
+/**
+ * Startbelegung der Gütestufen einer neuen Matrix. Nur ein Vorschlag – Anzahl und
+ * Beschriftung sind pro Matrix frei (z. B. "A1.1"/"A1.2" oder "Stufe 1"…"Stufe 6").
+ */
+export const DEFAULT_MATRIX_LEVELS = [
+  { code: 'L1', label: { de: 'Anfänger', fr: '', it: '', en: '' }, sortOrder: 0 },
+  { code: 'L2', label: { de: 'Fortgeschritten', fr: '', it: '', en: '' }, sortOrder: 1 },
+  { code: 'L3', label: { de: 'Experte', fr: '', it: '', en: '' }, sortOrder: 2 },
+];
+
 export interface I18nField {
   de?: string;
   fr?: string;
@@ -73,11 +83,13 @@ export class ModulesService {
         actionGoals: { orderBy: { sortOrder: 'asc' } },
         matrix: {
           include: {
+            // Frei definierbare Gütestufen = Spalten der Matrix (Anzahl/Beschriftung pro Matrix).
+            levels: { orderBy: { sortOrder: 'asc' } },
             bands: {
               orderBy: { sortOrder: 'asc' },
               include: {
                 fields: {
-                  orderBy: { level: 'asc' },
+                  orderBy: { level: { sortOrder: 'asc' } },
                   include: {
                     descriptor: true,
                     evidences: {
@@ -131,9 +143,13 @@ export class ModulesService {
       select: { id: true, number: true, title: true, status: true, createdAt: true },
     });
 
-    // Automatisch leere Matrix anlegen
+    // Automatisch leere Matrix mit den drei Standard-Gütestufen anlegen. Anzahl und
+    // Beschriftung der Stufen sind danach frei änderbar (POST/PATCH/DELETE /levels).
     await this.prisma.competenceMatrix.create({
-      data: { moduleId: module.id },
+      data: {
+        moduleId: module.id,
+        levels: { create: DEFAULT_MATRIX_LEVELS.map((l) => ({ ...l })) },
+      },
     });
 
     return module;

@@ -53,6 +53,9 @@ const mod = await req(
 const moduleId = mod.body?.id;
 const detail = await req('GET', `/modules/${moduleId}`, null, teacher);
 const matrixId = detail.body?.matrix?.id;
+// Gütestufen sind frei definierbar – IDs aus der Matrix beziehen statt fixer Enum-Werte.
+const levels = detail.body?.matrix?.levels ?? [];
+const levelId = (code) => levels.find((l) => l.code === code)?.id ?? null;
 const hz = await req(
   'POST',
   `/modules/${moduleId}/action-goals`,
@@ -151,7 +154,7 @@ check('Punkte > Max → 422', tooMany.status === 422);
 const grade = await req(
   'POST',
   `/submissions/${submissionId2}/evaluation`,
-  { points: 16, level: 'INTERMEDIATE', feedback: 'Gut, vollständig.' },
+  { points: 16, levelId: levelId('L2'), feedback: 'Gut, vollständig.' },
   teacher,
 );
 check('Bewerten → 200/201', grade.status === 200 || grade.status === 201);
@@ -168,7 +171,7 @@ check(
 const regrade = await req(
   'POST',
   `/submissions/${submissionId2}/evaluation`,
-  { points: 18, level: 'ADVANCED', feedback: 'Nachbesserung top.' },
+  { points: 18, levelId: levelId('L3'), feedback: 'Nachbesserung top.' },
   teacher,
 );
 check('Bewertung änderbar', regrade.status === 200 || regrade.status === 201);

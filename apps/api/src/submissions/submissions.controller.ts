@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { Role, SubmissionStatus, AchievedLevel } from '@prisma/client';
+import { Role, SubmissionStatus } from '@prisma/client';
 import { CurrentUser, Roles } from '../auth/decorators';
 import type { RequestContext } from '../common/request-context';
 import { SubmissionsService } from './submissions.service';
@@ -41,7 +41,7 @@ export class SubmissionsController {
   @Roles(Role.TEACHER, Role.ADMIN)
   evaluate(
     @Param('id') id: string,
-    @Body() dto: { points?: number; level?: AchievedLevel; feedback?: string },
+    @Body() dto: { points?: number; levelId?: string | null; feedback?: string },
     @CurrentUser() user: RequestContext,
   ) {
     return this.submissions.evaluate(id, dto, user.tenantId, user.userId, user.roles);

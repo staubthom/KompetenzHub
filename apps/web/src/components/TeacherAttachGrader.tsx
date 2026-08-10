@@ -2,11 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { useToast } from './ToastProvider';
-import { useI18n } from '../lib/i18n';
+import { useI18n, levelLabel } from '../lib/i18n';
 import TrashIcon from './TrashIcon';
-import { evidence, submissions, uploadAttachment, type SubmissionDetail } from '../lib/api';
-
-const LEVELS = ['NOT_MET', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
+import {
+  evidence,
+  submissions,
+  uploadAttachment,
+  type MatrixLevel,
+  type SubmissionDetail,
+} from '../lib/api';
 
 interface AttachFile {
   key: string;
@@ -34,6 +38,7 @@ export default function TeacherAttachGrader({
   enrollmentId,
   evidenceTitle,
   displayName,
+  levels,
   maxPoints,
   existingSubmissionId,
   onBack,
@@ -43,16 +48,19 @@ export default function TeacherAttachGrader({
   enrollmentId: string;
   evidenceTitle: string;
   displayName: string;
+  /** Frei definierbare Gütestufen der Matrix – Auswahl im Bewertungsfeld. */
+  levels: MatrixLevel[];
   maxPoints: number | null;
   existingSubmissionId: string | null;
   onBack: () => void;
   onSaved?: () => void;
 }) {
   const toast = useToast();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [files, setFiles] = useState<AttachFile[]>([]);
   const [points, setPoints] = useState('');
-  const [level, setLevel] = useState('');
+  /** MatrixLevel-ID der gewählten Gütestufe; '' = nicht erfüllt. */
+  const [levelId, setLevelId] = useState('');
   const [feedback, setFeedback] = useState('');
   const [upBusy, setUpBusy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,7 +75,7 @@ export default function TeacherAttachGrader({
         const d: SubmissionDetail = await submissions.detail(existingSubmissionId);
         if (cancelled) return;
         setPoints(d.evaluation?.points ?? '');
-        setLevel(d.evaluation?.achievedLevel ?? '');
+        setLevelId(d.evaluation?.achievedLevelId ?? '');
         setFeedback(d.evaluation?.feedback ?? '');
         // Keys aus content.files, Download-URLs aus files (gleiche Reihenfolge).
         const keyed = d.content?.files ?? [];
@@ -143,7 +151,7 @@ export default function TeacherAttachGrader({
         enrollmentId,
         files: files.map((f) => ({ key: f.key, name: f.name })),
         points: points === '' ? undefined : Number(points),
-        level: level || undefined,
+        levelId: levelId || null,
         feedback: feedback || undefined,
       });
       toast.success(t('ta.savedAttach'));
@@ -316,13 +324,14 @@ export default function TeacherAttachGrader({
             <span className="field-label">{t('bw.level')}</span>
             <select
               className="inline-select"
-              value={level}
-              onChange={(e) => setLevel(e.target.value)}
+              value={levelId}
+              onChange={(e) => setLevelId(e.target.value)}
             >
-              <option value="">{t('bw.levelNone')}</option>
-              {LEVELS.map((l) => (
-                <option key={l} value={l}>
-                  {t(`level.${l}`)}
+              {/* Leerwert = "nicht erfüllt" (ersetzt den früheren NOT_MET-Eintrag). */}
+              <option value="">{t('level.notMet')}</option>
+              {levels.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {levelLabel(l, locale)}
                 </option>
               ))}
             </select>

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useToast } from './ToastProvider';
-import { useI18n, localized } from '../lib/i18n';
+import { useI18n, localized, levelLabel } from '../lib/i18n';
 import { submissions, type SubmissionDetail, type AiAssessment } from '../lib/api';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -10,7 +10,6 @@ const STATUS_BADGE: Record<string, string> = {
   GRADED: 'b-published',
   REJECTED: 'b-archived',
 };
-const LEVELS = ['NOT_MET', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
 /** Muss zu GUIDANCE_MAX_CHARS im API-Service passen. */
 const AI_GUIDANCE_MAX = 4000;
 
@@ -43,7 +42,8 @@ export default function SubmissionGrader({
   const { t, locale } = useI18n();
   const [sub, setSub] = useState<SubmissionDetail | null>(null);
   const [points, setPoints] = useState('');
-  const [level, setLevel] = useState('');
+  /** MatrixLevel-ID der gewählten Gütestufe; '' = nicht erfüllt. */
+  const [levelId, setLevelId] = useState('');
   const [feedback, setFeedback] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,7 +59,7 @@ export default function SubmissionGrader({
       const d = await submissions.detail(id);
       setSub(d);
       setPoints(d.evaluation?.points ?? '');
-      setLevel(d.evaluation?.achievedLevel ?? '');
+      setLevelId(d.evaluation?.achievedLevelId ?? '');
       setFeedback(d.evaluation?.feedback ?? '');
       try {
         setAssessment(await submissions.getAiAssessment(id));
@@ -84,7 +84,7 @@ export default function SubmissionGrader({
     try {
       await submissions.evaluate(id, {
         points: points === '' ? undefined : Number(points),
-        level: level || undefined,
+        levelId: levelId || null,
         feedback,
       });
       await load();
@@ -126,7 +126,7 @@ export default function SubmissionGrader({
   function applyAssessment() {
     if (!assessment) return;
     if (assessment.suggestedPoints != null) setPoints(String(assessment.suggestedPoints));
-    if (assessment.suggestedLevel) setLevel(assessment.suggestedLevel);
+    if (assessment.suggestedLevelId) setLevelId(assessment.suggestedLevelId);
     if (assessment.feedback) setFeedback(assessment.feedback);
     toast.info(t('toast.aiSuggestionApplied'));
   }
@@ -154,6 +154,8 @@ export default function SubmissionGrader({
     return <div className="loading">{t('common.loading')}</div>;
   }
 
+  // Auswählbare Gütestufen der Matrix – Anzahl und Beschriftung sind frei definierbar.
+  const levels = sub.levels ?? [];
   const max = sub.evidence.maxPoints ? Number(sub.evidence.maxPoints) : null;
   const pct = max && points !== '' ? Math.round((Number(points) / max) * 100) : null;
   const content = sub.content ?? {};
@@ -361,9 +363,13 @@ export default function SubmissionGrader({
                         {max != null ? ` / ${max}` : ''}
                       </div>
                     )}
-                    {assessment.suggestedLevel && (
+                    {assessment.suggestedLevelId && (
                       <div>
-                        {t('bw.aiLevel')}: {t(`level.${assessment.suggestedLevel}`)}
+                        {t('bw.aiLevel')}:{' '}
+                        {levelLabel(
+                          levels.find((l) => l.id === assessment.suggestedLevelId),
+                          locale,
+                        )}
                       </div>
                     )}
                     {assessment.feedback && (
@@ -437,13 +443,14 @@ export default function SubmissionGrader({
                 <span className="field-label">{t('bw.level')}</span>
                 <select
                   className="inline-select"
-                  value={level}
-                  onChange={(e) => setLevel(e.target.value)}
+                  value={levelId}
+                  onChange={(e) => setLevelId(e.target.value)}
                 >
-                  <option value="">{t('bw.levelNone')}</option>
-                  {LEVELS.map((l) => (
-                    <option key={l} value={l}>
-                      {t(`level.${l}`)}
+                  {/* Leerwert = "nicht erfüllt" (ersetzt den früheren NOT_MET-Eintrag). */}
+                  <option value="">{t('level.notMet')}</option>
+                  {levels.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {levelLabel(l, locale)}
                     </option>
                   ))}
                 </select>

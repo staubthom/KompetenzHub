@@ -5,7 +5,7 @@ import Link from 'next/link';
 import AppShell from '../../../../components/AppShell';
 import TrashIcon from '../../../../components/TrashIcon';
 import { useToast } from '../../../../components/ToastProvider';
-import { useI18n, localized } from '../../../../lib/i18n';
+import { useI18n, localized, levelLabel } from '../../../../lib/i18n';
 import {
   matrix as matrixApi,
   learningPaths,
@@ -32,7 +32,8 @@ interface FieldEvidenceRef {
 interface FlatField {
   id: string;
   code: string;
-  level: string;
+  /** Beschriftung der frei definierten Gütestufe – Fallback für Felder ohne Deskriptor. */
+  levelName: string;
   bandCode: string;
   descriptor: string;
   /** Nachweise des Felds – die Abgabetermine bestimmen die sinnvolle Reihenfolge. */
@@ -55,12 +56,13 @@ export default function LearningPathsPage({ params }: { params: Promise<{ id: st
 
   const fields: FlatField[] = useMemo(() => {
     const list: FlatField[] = [];
+    const levelById = new Map((data?.matrix?.levels ?? []).map((l) => [l.id, l]));
     for (const band of data?.matrix?.bands ?? []) {
       for (const f of band.fields) {
         list.push({
           id: f.id,
           code: f.code,
-          level: f.level,
+          levelName: levelLabel(levelById.get(f.levelId), locale),
           bandCode: band.code,
           descriptor: f.descriptor?.text?.de ?? '',
           evidences: (f.evidences ?? []).map((e) => ({
@@ -281,7 +283,7 @@ export default function LearningPathsPage({ params }: { params: Promise<{ id: st
                             <span style={{ flex: 1 }}>
                               <strong>{f.code}</strong>{' '}
                               <span className="kh-muted" style={{ fontSize: 12 }}>
-                                {f.descriptor || f.level}
+                                {f.descriptor || f.levelName}
                               </span>
                               {renderDueChips(f.evidences)}
                             </span>
@@ -322,7 +324,7 @@ export default function LearningPathsPage({ params }: { params: Promise<{ id: st
                               <span style={{ flex: 1 }}>
                                 <strong>{f?.code ?? '—'}</strong>{' '}
                                 <span className="kh-muted" style={{ fontSize: 12 }}>
-                                  {f?.descriptor || f?.level}
+                                  {f?.descriptor || f?.levelName}
                                 </span>
                                 {renderDueChips(f?.evidences ?? [])}
                               </span>

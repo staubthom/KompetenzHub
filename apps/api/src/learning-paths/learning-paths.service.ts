@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Role, SubmissionStatus } from '@prisma/client';
+import { Prisma, Role, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type FieldStatus = 'OPEN' | 'SUBMITTED' | 'GRADED' | 'REJECTED';
@@ -24,7 +24,12 @@ export class LearningPathsService {
     const paths = await this.prisma.learningPath.findMany({
       where: { matrixId },
       orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }],
-      include: { steps: { orderBy: { sortOrder: 'asc' }, include: { field: true } } },
+      include: {
+        steps: {
+          orderBy: { sortOrder: 'asc' },
+          include: { field: { include: { level: true } } },
+        },
+      },
     });
     return paths.map((p) => this.toPathView(p));
   }
@@ -91,7 +96,12 @@ export class LearningPathsService {
     await this.loadPath(pathId, tenantId);
     const path = await this.prisma.learningPath.findUnique({
       where: { id: pathId },
-      include: { steps: { orderBy: { sortOrder: 'asc' }, include: { field: true } } },
+      include: {
+        steps: {
+          orderBy: { sortOrder: 'asc' },
+          include: { field: { include: { level: true } } },
+        },
+      },
     });
     return path ? this.toPathView(path) : null;
   }
@@ -110,7 +120,7 @@ export class LearningPathsService {
       include: {
         steps: {
           orderBy: { sortOrder: 'asc' },
-          include: { field: { include: { band: true, descriptor: true } } },
+          include: { field: { include: { band: true, descriptor: true, level: true } } },
         },
       },
     });
@@ -132,7 +142,9 @@ export class LearningPathsService {
         id: s.id,
         fieldId: s.fieldId,
         code: s.field.code,
-        level: s.field.level,
+        levelId: s.field.levelId,
+        levelCode: s.field.level.code,
+        levelLabel: s.field.level.label,
         bandCode: s.field.band.code,
         descriptor: (s.field.descriptor?.text as Record<string, string> | undefined) ?? null,
         status: fd?.status ?? ('OPEN' as FieldStatus),
@@ -283,7 +295,7 @@ export class LearningPathsService {
       id: string;
       fieldId: string;
       sortOrder: number;
-      field: { code: string; level: string };
+      field: { code: string; levelId: string; level: { code: string; label: Prisma.JsonValue } };
     }[];
   }) {
     return {
@@ -294,7 +306,9 @@ export class LearningPathsService {
         id: s.id,
         fieldId: s.fieldId,
         code: s.field.code,
-        level: s.field.level,
+        levelId: s.field.levelId,
+        levelCode: s.field.level.code,
+        levelLabel: s.field.level.label,
         sortOrder: s.sortOrder,
       })),
     };

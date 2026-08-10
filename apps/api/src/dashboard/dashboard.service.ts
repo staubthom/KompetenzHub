@@ -51,15 +51,24 @@ export class DashboardService {
             code: true,
             description: true,
             fields: {
-              orderBy: { level: 'asc' },
+              orderBy: { level: { sortOrder: 'asc' } },
               select: {
                 id: true,
                 code: true,
-                level: true,
+                levelId: true,
                 evidences: { select: { evidenceId: true } },
               },
             },
           },
+        })
+      : [];
+
+    // Frei definierbare Gütestufen der Matrix – die Spalten der Matrixansicht.
+    const levels = cls.moduleId
+      ? await this.prisma.matrixLevel.findMany({
+          where: { matrix: { moduleId: cls.moduleId } },
+          orderBy: { sortOrder: 'asc' },
+          select: { id: true, code: true, label: true, sortOrder: true },
         })
       : [];
 
@@ -213,6 +222,7 @@ export class DashboardService {
       avgProgress,
       maxPoints: moduleMaxPoints,
       evidences,
+      levels,
       bands: bandsRaw.map((b) => ({
         id: b.id,
         code: b.code,
@@ -220,7 +230,7 @@ export class DashboardService {
         fields: b.fields.map((f) => ({
           id: f.id,
           code: f.code,
-          level: f.level,
+          levelId: f.levelId,
           evidenceCount: (fieldEvidence.get(f.id) ?? []).length,
         })),
       })),

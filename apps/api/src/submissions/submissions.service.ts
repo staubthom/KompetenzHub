@@ -6,7 +6,6 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  AchievedLevel,
   EvaluationChangeType,
   Prisma,
   Role,
@@ -18,9 +17,14 @@ import { AiService } from '../ai/ai.service';
 
 export interface EvaluateDto {
   points?: number;
-  level?: AchievedLevel;
+  /**
+   * ID der erreichten Gütestufe (MatrixLevel) oder null = nicht erfüllt.
+   * Ersetzt das frühere fixe Enum BEGINNER/INTERMEDIATE/ADVANCED.
+   */
+  levelId?: string | null;
   feedback?: string;
 }
+
 
 interface AssessmentReasoning {
   criterion: string;
@@ -98,7 +102,26 @@ export class SubmissionsService {
       where: { id, evidence: { tenantId } },
       include: {
         evidence: {
-          select: { id: true, title: true, instructions: true, maxPoints: true, dueAt: true },
+          select: {
+            id: true,
+            title: true,
+            instructions: true,
+            maxPoints: true,
+            dueAt: true,
+            // Auswählbare Gütestufen der Matrix – Anzahl/Beschriftung sind frei.
+            module: {
+              select: {
+                matrix: {
+                  select: {
+                    levels: {
+                      orderBy: { sortOrder: 'asc' },
+                      select: { id: true, code: true, label: true, sortOrder: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
         enrollment: {
           select: {
@@ -160,7 +183,8 @@ export class SubmissionsService {
       ...sub.enrollment,
       displayName: sub.enrollment.user?.displayName ?? sub.enrollment.displayName,
     };
-    return { ...sub, enrollment, fileUrl, files };
+    const levels = sub.evidence.module.matrix?.levels ?? [];
+    return { ...sub, enrollment, levels, fileUrl, files };
   }
 
   /** Bewerten (FA-60): Punkte/Level/Feedback, Status → graded, Historie. */
@@ -176,6 +200,9 @@ export class SubmissionsService {
       }
     }
 
+    // Erreichte Stufe (levelId) muss – falls gesetzt – zur Matrix des Nachweises gehören.
+    const levelId = await this.resolveLevelId(id, dto.levelId ?? null);
+
     const existing = await this.prisma.evaluation.findUnique({ where: { submissionId: id } });
     const feedback = dto.feedback ?? existing?.feedback ?? '';
 
@@ -184,14 +211,14 @@ export class SubmissionsService {
       create: {
         submissionId: id,
         evaluatorId: userId,
-        achievedLevel: dto.level ?? null,
+        achievedLevelId: levelId,
         points: dto.points ?? null,
         feedback,
         rejectionReason: null,
       },
       update: {
         evaluatorId: userId,
-        achievedLevel: dto.level ?? null,
+        achievedLevelId: levelId,
         points: dto.points ?? null,
         feedback,
         rejectionReason: null,
@@ -208,7 +235,7 @@ export class SubmissionsService {
         submissionId: id,
         changedById: userId,
         changeType: existing ? EvaluationChangeType.UPDATED : EvaluationChangeType.CREATED,
-        achievedLevel: dto.level ?? null,
+        achievedLevelId: levelId,
         points: dto.points ?? null,
         feedback,
       },
@@ -216,8 +243,9 @@ export class SubmissionsService {
 
     await this.audit(tenantId, userId, 'submission.grade', id, {
       points: dto.points ?? null,
-      level: dto.level ?? null,
+      levelId,
     });
+
 
     return evaluation;
   }
@@ -306,6 +334,12 @@ export class SubmissionsService {
     const ctx = await this.loadAiContext(id, tenantId);
     const maxPoints = ctx.maxPoints;
 
+    // Erlaubte Stufen-Codes stammen dynamisch aus der Matrix (frei definierbar).
+    // "NOT_MET" bleibt als Spezialwert für "nicht erfüllt" (= keine Stufe) reserviert.
+    const levelCodes = ctx.levels.map((l) => l.code);
+    const levelChoices = ['NOT_MET', ...levelCodes].map((c) => `"${c}"`).join(',');
+    const levelLegend = ctx.levels.map((l) => `${l.code} = ${l.label}`).join('; ');
+
     const system =
       'Du bist eine wohlwollende, faire Lehrperson an einer Schweizer Berufsfachschule. ' +
       'Bewerte den eingereichten Kompetenznachweis anhand von Aufgabe und Bewertungsraster. ' +
@@ -314,14 +348,16 @@ export class SubmissionsService {
       'Antworte AUSSCHLIESSLICH als JSON-Objekt mit den Feldern: ' +
       '"suggestedPoints" (Zahl' +
       (maxPoints != null ? `, 0 bis ${maxPoints}` : '') +
-      '), "suggestedLevel" (einer von "NOT_MET","BEGINNER","INTERMEDIATE","ADVANCED"), ' +
-      '"feedback" (konstruktiver Text für die lernende Person), ' +
+      `), "suggestedLevel" (einer von ${levelChoices}` +
+      (levelLegend ? ` – Bedeutung der Stufen: ${levelLegend}` : '') +
+      '), "feedback" (konstruktiver Text für die lernende Person), ' +
       '"reasoning" (Array aus {"criterion": string, "comment": string}).';
 
     const stub = {
       suggestedPoints: maxPoints != null ? Math.round(maxPoints * 0.7 * 100) / 100 : null,
-      suggestedLevel: 'INTERMEDIATE',
+      suggestedLevel: levelCodes[Math.floor(levelCodes.length / 2)] ?? 'NOT_MET',
       feedback:
+
         '[KI-Vorschlag] Die Einreichung erfüllt die wesentlichen Anforderungen. ' +
         'Achte beim nächsten Mal auf eine ausführlichere Begründung deiner Lösung.',
       reasoning: [
@@ -337,7 +373,8 @@ export class SubmissionsService {
     });
     const parsed = this.parseJson(raw);
 
-    const suggestedLevel = this.coerceLevel(parsed.suggestedLevel);
+    const suggestedLevelId = this.coerceLevel(parsed.suggestedLevel, ctx.levels);
+
     let suggestedPoints =
       typeof parsed.suggestedPoints === 'number' && Number.isFinite(parsed.suggestedPoints)
         ? parsed.suggestedPoints
@@ -355,7 +392,7 @@ export class SubmissionsService {
         submissionId: id,
         createdById: userId,
         suggestedPoints,
-        suggestedLevel,
+        suggestedLevelId,
         feedback,
         reasoning: reasoning as unknown as Prisma.InputJsonValue,
         model,
@@ -518,12 +555,24 @@ export class SubmissionsService {
             maxPoints: true,
             rubricName: true,
             rubricText: true,
+            module: {
+              select: {
+                matrix: {
+                  select: {
+                    levels: {
+                      orderBy: { sortOrder: 'asc' },
+                      select: { id: true, code: true, label: true },
+                    },
+                  },
+                },
+              },
+            },
             fields: {
               select: {
                 field: {
                   select: {
                     code: true,
-                    level: true,
+                    level: { select: { code: true } },
                     descriptor: { select: { text: true } },
                   },
                 },
@@ -542,8 +591,14 @@ export class SubmissionsService {
     };
     const rubric = sub.evidence.fields.map((ef) => ({
       code: ef.field.code,
-      level: ef.field.level,
+      level: ef.field.level?.code ?? '',
       descriptor: this.de(ef.field.descriptor?.text),
+    }));
+    // Frei definierbare Gütestufen der Matrix (Code + Beschriftung) für den KI-Prompt.
+    const levels = (sub.evidence.module.matrix?.levels ?? []).map((l) => ({
+      id: l.id,
+      code: l.code,
+      label: this.de(l.label) || l.code,
     }));
 
     return {
@@ -551,6 +606,7 @@ export class SubmissionsService {
       instructions: this.stripHtml(this.de(sub.evidence.instructions)),
       maxPoints: sub.evidence.maxPoints != null ? Number(sub.evidence.maxPoints) : null,
       rubric,
+      levels,
       rubricDoc: sub.evidence.rubricText
         ? { name: sub.evidence.rubricName ?? 'Kriterien', text: sub.evidence.rubricText }
         : null,
@@ -559,6 +615,7 @@ export class SubmissionsService {
       files: content.files ?? [],
     };
   }
+
 
   private buildAssessmentPrompt(
     ctx: Awaited<ReturnType<typeof this.loadAiContext>>,
@@ -638,13 +695,51 @@ export class SubmissionsService {
     }
   }
 
-  private coerceLevel(value: unknown): AchievedLevel | null {
-    if (typeof value !== 'string') return null;
-    const upper = value.toUpperCase();
-    return (Object.values(AchievedLevel) as string[]).includes(upper)
-      ? (upper as AchievedLevel)
+  /**
+   * Prüft, ob die übergebene Stufen-ID (falls gesetzt) zur Matrix des Nachweises
+   * gehört. Gibt die validierte ID oder null (= nicht erfüllt) zurück.
+   */
+  private async resolveLevelId(
+    submissionId: string,
+    levelId: string | null,
+  ): Promise<string | null> {
+    if (!levelId) return null;
+    // Matrix des Nachweises über die Kette Submission → Evidence → Modul → Matrix bestimmen.
+    const sub = await this.prisma.submission.findUnique({
+      where: { id: submissionId },
+      select: { evidence: { select: { module: { select: { matrix: { select: { id: true } } } } } } },
+    });
+    const matrixId = sub?.evidence.module.matrix?.id ?? null;
+    const level = matrixId
+      ? await this.prisma.matrixLevel.findFirst({
+          where: { id: levelId, matrixId },
+          select: { id: true },
+        })
       : null;
+    if (!level) {
+      throw new UnprocessableEntityException(
+        'Die gewählte Gütestufe gehört nicht zur Matrix dieses Nachweises.',
+      );
+    }
+    return level.id;
   }
+
+
+  /**
+   * Wandelt einen von der KI vorgeschlagenen Stufen-Code in die zugehörige
+   * MatrixLevel-ID um. "NOT_MET"/unbekannt ⇒ null (= nicht erfüllt).
+   */
+  private coerceLevel(
+    value: unknown,
+    levels: { id: string; code: string }[],
+  ): string | null {
+    if (typeof value !== 'string') return null;
+    const upper = value.trim().toUpperCase();
+    if (!upper || upper === 'NOT_MET') return null;
+    const match = levels.find((l) => l.code.toUpperCase() === upper);
+    return match ? match.id : null;
+  }
+
 
   private coerceReasoning(value: unknown): AssessmentReasoning[] {
     if (!Array.isArray(value)) return [];
@@ -662,7 +757,7 @@ export class SubmissionsService {
   private toAssessmentView(a: {
     id: string;
     suggestedPoints: Prisma.Decimal | null;
-    suggestedLevel: AchievedLevel | null;
+    suggestedLevelId: string | null;
     feedback: string;
     reasoning: Prisma.JsonValue;
     model: string | null;
@@ -671,7 +766,7 @@ export class SubmissionsService {
     return {
       id: a.id,
       suggestedPoints: a.suggestedPoints != null ? Number(a.suggestedPoints) : null,
-      suggestedLevel: a.suggestedLevel,
+      suggestedLevelId: a.suggestedLevelId,
       feedback: a.feedback,
       reasoning: this.coerceReasoning(a.reasoning),
       model: a.model,

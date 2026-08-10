@@ -5,7 +5,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  AchievedLevel,
   ClassStatus,
   EnrollmentStatus,
   EvaluationChangeType,
@@ -22,8 +21,28 @@ import { PrismaService } from '../prisma/prisma.service';
 import { S3Service } from '../storage/s3.service';
 import { StorageObjectsService } from '../storage/storage-objects.service';
 
-const SCHEMA_VERSION = 1;
+/**
+ * v1: Bewertungen referenzierten das fixe Enum BEGINNER/INTERMEDIATE/ADVANCED.
+ * v2: Gütestufen sind pro Matrix frei definierbar; das Archiv trägt die Stufenliste
+ *     (`levels`) mit und referenziert Bewertungen über den stabilen `code`.
+ */
+const SCHEMA_VERSION = 2;
+const SUPPORTED_SCHEMA_VERSIONS = [1, 2];
 const MANIFEST = 'class-archive.json';
+
+/** Abbildung der drei früheren Enum-Werte auf die Standard-Codes (v1-Archive). */
+const LEGACY_LEVEL_CODES: Record<string, string> = {
+  BEGINNER: 'L1',
+  INTERMEDIATE: 'L2',
+  ADVANCED: 'L3',
+};
+
+/** Stufen, die ein v1-Archiv implizit hatte – beim Import neu angelegt. */
+const LEGACY_LEVELS = [
+  { code: 'L1', label: { de: 'Anfänger' } as Json, sortOrder: 0 },
+  { code: 'L2', label: { de: 'Fortgeschritten' } as Json, sortOrder: 1 },
+  { code: 'L3', label: { de: 'Experte' } as Json, sortOrder: 2 },
+];
 
 type Json = Record<string, unknown>;
 
@@ -75,6 +94,18 @@ export class ClassArchiveService {
         })
       : [];
     const evidenceIndexById = new Map(evidences.map((e, i) => [e.id, i]));
+
+    // Frei definierbare Gütestufen der Matrix. Bewertungen referenzieren im Archiv
+    // den stabilen `code` – IDs sind nach dem Re-Import wertlos.
+    const levels = cls.moduleId
+      ? await this.prisma.matrixLevel.findMany({
+          where: { matrix: { moduleId: cls.moduleId } },
+          orderBy: { sortOrder: 'asc' },
+          select: { id: true, code: true, label: true, sortOrder: true },
+        })
+      : [];
+    const levelCodeById = new Map(levels.map((l) => [l.id, l.code]));
+    const levelCode = (id: string | null) => (id ? (levelCodeById.get(id) ?? null) : null);
 
     const enrollments = await this.prisma.enrollment.findMany({
       where: { classId },
@@ -180,7 +211,7 @@ export class ClassArchiveService {
           evaluation: s.evaluation
             ? {
                 points: s.evaluation.points != null ? Number(s.evaluation.points) : null,
-                achievedLevel: s.evaluation.achievedLevel,
+                achievedLevelCode: levelCode(s.evaluation.achievedLevelId),
                 feedback: s.evaluation.feedback,
                 rejectionReason: s.evaluation.rejectionReason,
                 evaluatorName: s.evaluation.evaluator?.displayName ?? null,
@@ -190,7 +221,7 @@ export class ClassArchiveService {
           history: s.history.map((h) => ({
             changeType: h.changeType,
             points: h.points != null ? Number(h.points) : null,
-            achievedLevel: h.achievedLevel,
+            achievedLevelCode: levelCode(h.achievedLevelId),
             feedback: h.feedback,
             source: h.source,
             changedByName: h.changedBy?.displayName ?? null,
@@ -217,6 +248,11 @@ export class ClassArchiveService {
         schoolYear: cls.schoolYear,
         module: cls.module ? { number: cls.module.number, title: cls.module.title as Json } : null,
       },
+      levels: levels.map((l) => ({
+        code: l.code,
+        label: l.label as Json,
+        sortOrder: l.sortOrder,
+      })),
       evidences: exportEvidences,
       enrollments: exportEnrollments,
     };
@@ -305,7 +341,32 @@ export class ClassArchiveService {
       },
       select: { id: true },
     });
-    await this.prisma.competenceMatrix.create({ data: { moduleId: module.id } });
+    const matrix = await this.prisma.competenceMatrix.create({
+      data: { moduleId: module.id },
+      select: { id: true },
+    });
+
+    // Gütestufen wiederherstellen: v2 bringt sie mit, v1-Archive bekommen die drei
+    // ehemals fixen Stufen. Bewertungen referenzieren sie anschliessend über den Code.
+    const archiveLevels = data.levels.length ? data.levels : LEGACY_LEVELS;
+    const levelIdByCode = new Map<string, string>();
+    for (const [i, lvl] of archiveLevels.entries()) {
+      const created = await this.prisma.matrixLevel.create({
+        data: {
+          matrixId: matrix.id,
+          code: lvl.code,
+          label: (lvl.label ?? {}) as Prisma.InputJsonValue,
+          sortOrder: lvl.sortOrder ?? i,
+        },
+        select: { id: true },
+      });
+      levelIdByCode.set(lvl.code, created.id);
+    }
+    /** Archiv-Wert (v2: Code, v1: Enum-Name) → neue MatrixLevel-ID. */
+    const resolveLevelId = (value: string | null): string | null => {
+      if (!value) return null;
+      return levelIdByCode.get(LEGACY_LEVEL_CODES[value] ?? value) ?? null;
+    };
 
     // Nachweise (Aufgaben) neu anlegen, Index → neue ID
     const evidenceIdByIndex = new Map<number, string>();
@@ -402,7 +463,7 @@ export class ClassArchiveService {
             data: {
               submissionId: submission.id,
               evaluatorId: ownerId,
-              achievedLevel: (s.evaluation.achievedLevel as AchievedLevel | null) ?? null,
+              achievedLevelId: resolveLevelId(s.evaluation.achievedLevelCode),
               points: s.evaluation.points ?? null,
               feedback: s.evaluation.feedback ?? '',
               rejectionReason: s.evaluation.rejectionReason ?? null,
@@ -415,7 +476,7 @@ export class ClassArchiveService {
               submissionId: submission.id,
               changedById: ownerId,
               changeType: (h.changeType as EvaluationChangeType) ?? EvaluationChangeType.CREATED,
-              achievedLevel: (h.achievedLevel as AchievedLevel | null) ?? null,
+              achievedLevelId: resolveLevelId(h.achievedLevelCode),
               points: h.points ?? null,
               feedback: h.feedback ?? null,
               source: (h.source as EvaluationSource) ?? EvaluationSource.TEACHER,
@@ -459,6 +520,7 @@ export class ClassArchiveService {
       schoolYear: string | null;
       module: { title: Json } | null;
     };
+    levels: { code: string; label: Json; sortOrder?: number }[];
     evidences: {
       index?: number;
       type?: string;
@@ -485,14 +547,14 @@ export class ClassArchiveService {
         createdAt?: string;
         evaluation?: {
           points: number | null;
-          achievedLevel: string | null;
+          achievedLevelCode: string | null;
           feedback: string | null;
           rejectionReason: string | null;
         } | null;
         history?: {
           changeType?: string;
           points: number | null;
-          achievedLevel: string | null;
+          achievedLevelCode: string | null;
           feedback: string | null;
           source?: string;
         }[];
@@ -503,9 +565,10 @@ export class ClassArchiveService {
       throw new BadRequestException('Ungültige Importdatei: kein JSON-Objekt.');
     }
     const d = raw as Json;
-    if (d.schemaVersion !== SCHEMA_VERSION) {
+    const version = typeof d.schemaVersion === 'number' ? d.schemaVersion : NaN;
+    if (!SUPPORTED_SCHEMA_VERSIONS.includes(version)) {
       throw new BadRequestException(
-        `Inkompatible Schema-Version (erwartet ${SCHEMA_VERSION}, erhalten ${String(d.schemaVersion)}).`,
+        `Inkompatible Schema-Version (unterstützt ${SUPPORTED_SCHEMA_VERSIONS.join('/')}, erhalten ${String(d.schemaVersion)}).`,
       );
     }
     if (d.kind !== 'class-archive') {
@@ -521,6 +584,28 @@ export class ClassArchiveService {
     const out = raw as ReturnType<ClassArchiveService['validate']>;
     out.assets = Array.isArray(out.assets) ? out.assets : [];
     out.evidences = Array.isArray(out.evidences) ? out.evidences : [];
+    out.levels = Array.isArray(out.levels) ? out.levels.filter((l) => l && !!l.code) : [];
+
+    if (version < 2) {
+      // v1: Stufen waren fix und die Bewertungen trugen den Enum-Namen. Wir übernehmen
+      // die drei Standardstufen und übersetzen `achievedLevel` in `achievedLevelCode`.
+      out.levels = LEGACY_LEVELS.map((l) => ({ ...l }));
+      const toCode = (v: unknown): string | null => {
+        if (typeof v !== 'string' || !v || v === 'NOT_MET') return null;
+        return LEGACY_LEVEL_CODES[v] ?? null;
+      };
+      for (const en of out.enrollments ?? []) {
+        for (const s of en.submissions ?? []) {
+          const legacy = s as unknown as Json;
+          if (s.evaluation) {
+            s.evaluation.achievedLevelCode = toCode((legacy.evaluation as Json).achievedLevel);
+          }
+          for (const h of s.history ?? []) {
+            h.achievedLevelCode = toCode((h as unknown as Json).achievedLevel);
+          }
+        }
+      }
+    }
     return out;
   }
 

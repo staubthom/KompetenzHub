@@ -1,13 +1,32 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { CompetenceLevel, EvidenceType, Prisma, Role } from '@prisma/client';
+import { EvidenceType, Prisma, Role } from '@prisma/client';
 import AdmZip from 'adm-zip';
 import { PrismaService } from '../prisma/prisma.service';
 import { S3Service } from '../storage/s3.service';
 import { StorageObjectsService } from '../storage/storage-objects.service';
 
-const SCHEMA_VERSION = 1;
-const LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
+/**
+ * v1: drei fixe Gütestufen (BEGINNER/INTERMEDIATE/ADVANCED) als Enum im Feld.
+ * v2: `levels` im Manifest – beliebig viele, frei beschriftete Stufen pro Matrix;
+ *     Felder und Nachweise referenzieren sie über den stabilen `levelCode`.
+ */
+const SCHEMA_VERSION = 2;
+const SUPPORTED_SCHEMA_VERSIONS = [1, 2];
 const MANIFEST = 'matrix.json';
+
+/** v1-Enum → Standard-Code der neuen Stufen. */
+const LEGACY_LEVEL_CODES: Record<string, string> = {
+  BEGINNER: 'L1',
+  INTERMEDIATE: 'L2',
+  ADVANCED: 'L3',
+};
+
+/** Stufen, die ein v1-Paket implizit mitbringt. */
+const LEGACY_LEVELS: ExportLevel[] = [
+  { code: 'L1', label: { de: 'Anfänger' }, sortOrder: 0 },
+  { code: 'L2', label: { de: 'Fortgeschritten' }, sortOrder: 1 },
+  { code: 'L3', label: { de: 'Experte' }, sortOrder: 2 },
+];
 
 type Json = Record<string, unknown>;
 
@@ -16,8 +35,15 @@ interface AssetEntry {
   contentType: string;
   kind: 'rte' | 'attachment';
 }
+/** Frei definierbare Gütestufe (Spalte) der Matrix. */
+interface ExportLevel {
+  code: string;
+  label: Json;
+  sortOrder: number;
+}
 interface ExportField {
-  level: string;
+  /** Referenz auf ExportLevel.code (v2). v1-Pakete werden beim Validieren umgesetzt. */
+  levelCode: string;
   code: string;
   descriptor: Json | null;
 }
@@ -34,7 +60,8 @@ interface ExportEvidence {
   title: Json;
   instructions: Json; // i18n-HTML, Bild-URLs auf zip-Pfade umgeschrieben
   maxPoints: number | null;
-  targetLevel: string | null;
+  /** Referenz auf ExportLevel.code (v2) oder null. */
+  targetLevelCode: string | null;
   isVisible: boolean;
   /** UTC-ISO; optional, da ältere Exporte (vor Schema-Erweiterung) sie nicht enthalten. */
   availableFrom?: string | null;
@@ -56,6 +83,7 @@ export interface MatrixExport {
   assets: AssetEntry[];
   module: { number: string; title: Json; description: Json; profession: string | null };
   actionGoals: { code: string; text: Json; sortOrder: number }[];
+  levels: ExportLevel[];
   bands: ExportBand[];
   evidences: ExportEvidence[];
   learningPaths: ExportPath[];
@@ -98,16 +126,23 @@ export class MatrixIoService {
       where: { id: matrixId, module: { tenantId, ...ownerFilter } },
       include: {
         module: { include: { actionGoals: { orderBy: { sortOrder: 'asc' } } } },
+        levels: { orderBy: { sortOrder: 'asc' } },
         bands: {
           orderBy: { sortOrder: 'asc' },
           include: {
-            fields: { orderBy: { level: 'asc' }, include: { descriptor: true } },
+            fields: {
+              orderBy: { level: { sortOrder: 'asc' } },
+              include: { descriptor: true, level: { select: { code: true } } },
+            },
             actionGoals: { include: { actionGoal: { select: { code: true } } } },
           },
         },
       },
     });
     if (!matrix) throw new NotFoundException('Matrix nicht gefunden.');
+
+    // Stufen werden im Paket über ihren stabilen Code referenziert, nicht über die ID.
+    const levelCodeById = new Map(matrix.levels.map((l) => [l.id, l.code]));
 
     const evidences = await this.prisma.competenceEvidence.findMany({
       where: { moduleId: matrix.moduleId, tenantId },
@@ -166,7 +201,7 @@ export class MatrixIoService {
         title: e.title as Json,
         instructions,
         maxPoints: e.maxPoints != null ? Number(e.maxPoints) : null,
-        targetLevel: e.targetLevel,
+        targetLevelCode: e.targetLevelId ? (levelCodeById.get(e.targetLevelId) ?? null) : null,
         isVisible: e.isVisible,
         availableFrom: e.availableFrom?.toISOString() ?? null,
         dueAt: e.dueAt?.toISOString() ?? null,
@@ -193,6 +228,11 @@ export class MatrixIoService {
         text: g.text as Json,
         sortOrder: g.sortOrder,
       })),
+      levels: matrix.levels.map((l) => ({
+        code: l.code,
+        label: l.label as Json,
+        sortOrder: l.sortOrder,
+      })),
       bands: matrix.bands.map((b) => ({
         code: b.code,
         description: b.description as Json,
@@ -200,7 +240,7 @@ export class MatrixIoService {
         sortOrder: b.sortOrder,
         actionGoalCodes: b.actionGoals.map((ag) => ag.actionGoal.code),
         fields: b.fields.map((f) => ({
-          level: f.level,
+          levelCode: f.level.code,
           code: f.code,
           descriptor: (f.descriptor?.text as Json | undefined) ?? null,
         })),
@@ -308,6 +348,21 @@ export class MatrixIoService {
       select: { id: true },
     });
 
+    // Gütestufen (Spalten der Matrix) – bei v1-Paketen die drei Standardstufen.
+    const levelIdByCode = new Map<string, string>();
+    for (const [i, l] of data.levels.entries()) {
+      const created = await this.prisma.matrixLevel.create({
+        data: {
+          matrixId: matrix.id,
+          code: l.code,
+          label: (l.label ?? {}) as Prisma.InputJsonValue,
+          sortOrder: l.sortOrder ?? i,
+        },
+        select: { id: true },
+      });
+      levelIdByCode.set(l.code, created.id);
+    }
+
     // Handlungsziele
     const goalIdByCode = new Map<string, string>();
     for (const g of data.actionGoals) {
@@ -334,7 +389,10 @@ export class MatrixIoService {
           weight: b.weight ?? 1.0,
           sortOrder: b.sortOrder ?? 0,
           fields: {
-            create: b.fields.map((f) => ({ level: f.level as CompetenceLevel, code: f.code })),
+            create: b.fields.map((f) => ({
+              levelId: levelIdByCode.get(f.levelCode)!,
+              code: f.code,
+            })),
           },
         },
         include: { fields: true },
@@ -380,7 +438,9 @@ export class MatrixIoService {
           title: e.title as Prisma.InputJsonValue,
           instructions: instructions as Prisma.InputJsonValue,
           maxPoints: e.maxPoints ?? null,
-          targetLevel: (e.targetLevel as CompetenceLevel | null) ?? null,
+          targetLevelId: e.targetLevelCode
+            ? (levelIdByCode.get(e.targetLevelCode) ?? null)
+            : null,
           isVisible: e.isVisible ?? false,
           availableFrom: this.parseDate(e.availableFrom),
           dueAt: this.parseDate(e.dueAt),
@@ -445,9 +505,10 @@ export class MatrixIoService {
       throw new BadRequestException('Ungültige Importdatei: kein JSON-Objekt.');
     }
     const d = raw as Json;
-    if (d.schemaVersion !== SCHEMA_VERSION) {
+    const version = typeof d.schemaVersion === 'number' ? d.schemaVersion : NaN;
+    if (!SUPPORTED_SCHEMA_VERSIONS.includes(version)) {
       throw new BadRequestException(
-        `Inkompatible Schema-Version (erwartet ${SCHEMA_VERSION}, erhalten ${String(d.schemaVersion)}).`,
+        `Inkompatible Schema-Version (unterstützt ${SUPPORTED_SCHEMA_VERSIONS.join('/')}, erhalten ${String(d.schemaVersion)}).`,
       );
     }
     if (d.kind !== 'matrix-export') {
@@ -464,17 +525,49 @@ export class MatrixIoService {
     if (!Array.isArray(d.bands)) {
       throw new BadRequestException('Ungültige Importdatei: bands fehlt.');
     }
-    for (const b of d.bands as Json[]) {
+
+    const out = raw as MatrixExport;
+    out.assets = Array.isArray(out.assets) ? out.assets : [];
+    out.actionGoals = Array.isArray(out.actionGoals) ? out.actionGoals : [];
+    out.evidences = Array.isArray(out.evidences) ? out.evidences : [];
+    out.learningPaths = Array.isArray(out.learningPaths) ? out.learningPaths : [];
+
+    if (version < 2) {
+      // v1: keine Stufenliste im Paket – die drei ehemals fixen Stufen nachziehen und
+      // die Enum-Werte der Felder/Nachweise auf deren Codes umschreiben.
+      out.levels = LEGACY_LEVELS.map((l) => ({ ...l }));
+      for (const b of out.bands ?? []) {
+        for (const f of b.fields ?? []) {
+          const legacy = (f as unknown as Json).level;
+          f.levelCode = typeof legacy === 'string' ? (LEGACY_LEVEL_CODES[legacy] ?? '') : '';
+        }
+      }
+      for (const e of out.evidences) {
+        const legacy = (e as unknown as Json).targetLevel;
+        e.targetLevelCode =
+          typeof legacy === 'string' ? (LEGACY_LEVEL_CODES[legacy] ?? null) : null;
+      }
+    } else {
+      out.levels = Array.isArray(out.levels)
+        ? out.levels.filter((l) => l && typeof l.code === 'string' && !!l.code.trim())
+        : [];
+      if (out.levels.length === 0) {
+        throw new BadRequestException('Ungültige Importdatei: levels fehlt oder ist leer.');
+      }
+    }
+
+    const levelCodes = new Set(out.levels.map((l) => l.code));
+    for (const b of out.bands) {
       if (!b || typeof b.code !== 'string' || !b.code.trim()) {
         throw new BadRequestException('Ungültige Importdatei: Band ohne code.');
       }
       if (!Array.isArray(b.fields)) {
         throw new BadRequestException(`Ungültige Importdatei: Band ${b.code} ohne fields.`);
       }
-      for (const f of b.fields as Json[]) {
-        if (!f || typeof f.level !== 'string' || !LEVELS.includes(f.level)) {
+      for (const f of b.fields) {
+        if (!f || typeof f.levelCode !== 'string' || !levelCodes.has(f.levelCode)) {
           throw new BadRequestException(
-            `Ungültige Importdatei: ungültige Gütestufe in Band ${b.code}.`,
+            `Ungültige Importdatei: unbekannte Gütestufe in Band ${b.code}.`,
           );
         }
         if (typeof f.code !== 'string' || !f.code.trim()) {
@@ -482,11 +575,10 @@ export class MatrixIoService {
         }
       }
     }
-    const out = raw as MatrixExport;
-    out.assets = Array.isArray(out.assets) ? out.assets : [];
-    out.actionGoals = Array.isArray(out.actionGoals) ? out.actionGoals : [];
-    out.evidences = Array.isArray(out.evidences) ? out.evidences : [];
-    out.learningPaths = Array.isArray(out.learningPaths) ? out.learningPaths : [];
+    // Unbekannte targetLevelCodes still verwerfen – ein Nachweis ohne Zielstufe ist gültig.
+    for (const e of out.evidences) {
+      if (e.targetLevelCode && !levelCodes.has(e.targetLevelCode)) e.targetLevelCode = null;
+    }
     return out;
   }
 

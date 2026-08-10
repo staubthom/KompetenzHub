@@ -7,7 +7,6 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  AchievedLevel,
   EnrollmentStatus,
   EvidenceType,
   Prisma,
@@ -63,7 +62,7 @@ export interface CreateEvidenceDto {
   /** Rich-Text-Beschreibung (HTML) als i18n-Feld. */
   instructions?: Record<string, string>;
   maxPoints?: number;
-  targetLevel?: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+  targetLevelId?: string | null;
   isVisible?: boolean;
   availableFrom?: string;
   dueAt?: string;
@@ -202,7 +201,7 @@ export class EvidenceService {
           dto.instructions ?? {},
         ) as Prisma.InputJsonValue,
         maxPoints: dto.maxPoints ?? null,
-        targetLevel: dto.targetLevel,
+        targetLevelId: dto.targetLevelId ?? null,
         isVisible: dto.isVisible ?? false,
         availableFrom: dto.availableFrom ? new Date(dto.availableFrom) : null,
         dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
@@ -224,7 +223,7 @@ export class EvidenceService {
         instructions: this.s3.normalizeHtmlForWrite(dto.instructions) as Prisma.InputJsonValue,
       }),
       ...(dto.maxPoints !== undefined && { maxPoints: dto.maxPoints }),
-      ...(dto.targetLevel !== undefined && { targetLevel: dto.targetLevel }),
+      ...(dto.targetLevelId !== undefined && { targetLevelId: dto.targetLevelId }),
       ...(dto.isVisible !== undefined && { isVisible: dto.isVisible }),
       ...(dto.availableFrom !== undefined && {
         availableFrom: dto.availableFrom ? new Date(dto.availableFrom) : null,
@@ -286,7 +285,8 @@ export class EvidenceService {
           where: { enrollment: { userId } },
           orderBy: { createdAt: 'desc' },
           take: 1,
-          include: { evaluation: true },
+          // Die erreichte Gütestufe ist frei definiert – Beschriftung mitladen.
+          include: { evaluation: { include: { achievedLevel: true } } },
         },
       },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -314,7 +314,8 @@ export class EvidenceService {
           where: { enrollment: { userId } },
           orderBy: { createdAt: 'desc' },
           take: 1,
-          include: { evaluation: true },
+          // Die erreichte Gütestufe ist frei definiert – Beschriftung mitladen.
+          include: { evaluation: { include: { achievedLevel: true } } },
         },
       },
     });
@@ -561,7 +562,7 @@ export class EvidenceService {
       fileKey?: string;
       fileName?: string;
       points?: number;
-      level?: AchievedLevel;
+      levelId?: string | null;
       feedback?: string;
     },
     // `keysPreValidated`: der interne Aufrufer (Plugin-Kern) hat die Datei-Keys bereits
@@ -677,11 +678,11 @@ export class EvidenceService {
 
     // Optional direkt bewerten – nutzt die bestehende Bewertungslogik (inkl. Historie).
     const hasGrade =
-      dto.points !== undefined || dto.level !== undefined || (dto.feedback ?? '').length > 0;
+      dto.points !== undefined || dto.levelId !== undefined || (dto.feedback ?? '').length > 0;
     if (hasGrade) {
       await this.submissions.evaluate(
         submissionId,
-        { points: dto.points, level: dto.level, feedback: dto.feedback },
+        { points: dto.points, levelId: dto.levelId, feedback: dto.feedback },
         tenantId,
         userId,
         roles,
@@ -795,7 +796,7 @@ export class EvidenceService {
       title: unknown;
       instructions: unknown;
       maxPoints: unknown;
-      targetLevel: unknown;
+      targetLevelId: unknown;
       dueAt: Date | null;
       config: unknown;
       fields: unknown;
@@ -804,7 +805,8 @@ export class EvidenceService {
         status: SubmissionStatus;
         evaluation?: {
           points: unknown;
-          achievedLevel: unknown;
+          achievedLevelId: string | null;
+          achievedLevel?: { id: string; code: string; label: unknown } | null;
           feedback: string;
           rejectionReason: string | null;
         } | null;
@@ -819,7 +821,7 @@ export class EvidenceService {
       title: ev.title,
       instructions: ev.instructions,
       maxPoints: ev.maxPoints,
-      targetLevel: ev.targetLevel,
+      targetLevelId: ev.targetLevelId,
       dueAt: ev.dueAt,
       isOverdue: !!ev.dueAt && ev.dueAt < now,
       config: ev.config,
@@ -830,7 +832,15 @@ export class EvidenceService {
             id: sub.id,
             status: sub.status,
             points: sub.evaluation?.points ?? null,
-            achievedLevel: sub.evaluation?.achievedLevel ?? null,
+            achievedLevelId: sub.evaluation?.achievedLevelId ?? null,
+            // Beschriftung der Stufe für die Anzeige (frei definiert, i18n).
+            achievedLevel: sub.evaluation?.achievedLevel
+              ? {
+                  id: sub.evaluation.achievedLevel.id,
+                  code: sub.evaluation.achievedLevel.code,
+                  label: sub.evaluation.achievedLevel.label,
+                }
+              : null,
             feedback: sub.evaluation?.feedback ?? null,
             rejectionReason: sub.evaluation?.rejectionReason ?? null,
           }

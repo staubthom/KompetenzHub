@@ -54,6 +54,9 @@ const mod = await req(
 const moduleId = mod.body?.id;
 const detail = await req('GET', `/modules/${moduleId}`, null, teacher);
 const matrixId = detail.body?.matrix?.id;
+// Gütestufen sind frei definierbar – IDs aus der Matrix beziehen statt fixer Enum-Werte.
+const levels = detail.body?.matrix?.levels ?? [];
+const levelId = (code) => levels.find((l) => l.code === code)?.id ?? null;
 const hz = await req(
   'POST',
   `/modules/${moduleId}/action-goals`,
@@ -66,7 +69,7 @@ const band = await req(
   { code: 'A1', actionGoalIds: [hz.body.id] },
   teacher,
 );
-const fieldId = band.body?.fields?.[0]?.id; // BEGINNER
+const fieldId = band.body?.fields?.[0]?.id; // erste Gütestufe
 const ev = await req(
   'POST',
   '/evidence',
@@ -96,7 +99,7 @@ const sub1 = await req(
 await req(
   'POST',
   `/submissions/${sub1.body.submissionId}/evaluation`,
-  { points: 8, level: 'INTERMEDIATE' },
+  { points: 8, levelId: levelId('L2') },
   teacher,
 );
 await req('POST', `/evidence/${evId}/submissions`, { text: 'S2 Lösung' }, s2.body.token);

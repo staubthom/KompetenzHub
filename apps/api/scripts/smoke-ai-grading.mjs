@@ -55,6 +55,9 @@ const mod = await req(
 const moduleId = mod.body?.id;
 const detail = await req('GET', `/modules/${moduleId}`, null, teacher);
 const matrixId = detail.body?.matrix?.id;
+// Gütestufen sind frei definierbar – IDs aus der Matrix beziehen statt fixer Enum-Werte.
+const levels = detail.body?.matrix?.levels ?? [];
+const levelId = (code) => levels.find((l) => l.code === code)?.id ?? null;
 const hz = await req(
   'POST',
   `/modules/${moduleId}/action-goals`,
@@ -128,7 +131,7 @@ check(
 const a = await req('POST', `/submissions/${submissionId}/ai-assessment`, {}, teacher);
 check('POST ai-assessment → 200', a.status === 200, `status=${a.status}`);
 check('Vorschlag: Punkte begrenzt auf maxPoints', a.body?.suggestedPoints === 14);
-check('Vorschlag: Level gesetzt', a.body?.suggestedLevel === 'INTERMEDIATE');
+check('Vorschlag: Level gesetzt', a.body?.suggestedLevelId === levelId('L2'));
 check(
   'Vorschlag: Feedback vorhanden',
   typeof a.body?.feedback === 'string' && a.body.feedback.length > 0,
@@ -161,7 +164,7 @@ const ovr = await req(
   `/submissions/${submissionId}/evaluation`,
   {
     points: 18,
-    level: 'ADVANCED',
+    levelId: levelId('L3'),
     feedback: 'Finale Bewertung der Lehrperson.',
   },
   teacher,
@@ -172,7 +175,7 @@ check(
   'Finale Bewertung = Lehrperson (Override)',
   graded.body?.status === 'GRADED' &&
     Number(graded.body?.evaluation?.points) === 18 &&
-    graded.body?.evaluation?.achievedLevel === 'ADVANCED',
+    graded.body?.evaluation?.achievedLevelId === levelId('L3'),
 );
 
 // ── RBAC: Lernende:r darf keine KI-Bewertung anstossen ────────────

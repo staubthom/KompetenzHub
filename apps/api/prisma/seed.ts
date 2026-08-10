@@ -6,7 +6,7 @@
  * Aufruf: `npm run prisma:seed` (lädt .env via dotenv-cli).
  * Idempotent dank upsert auf stabilen Schlüsseln.
  */
-import { PrismaClient, CompetenceLevel } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -76,6 +76,36 @@ async function main(): Promise<void> {
     },
   });
 
+  // 4b) Gütestufen der Matrix – frei definierbar (Anzahl und Beschriftung).
+  const levelDefs = [
+    { code: 'L1', label: 'Anfänger', text: 'Ich kann einen Webserver installieren.' },
+    {
+      code: 'L2',
+      label: 'Fortgeschritten',
+      text: 'Ich kann einen Webserver konfigurieren und absichern.',
+    },
+    {
+      code: 'L3',
+      label: 'Experte',
+      text: 'Ich kann einen Webserver für den Produktivbetrieb optimieren.',
+    },
+  ];
+  const levels = [];
+  for (const [i, def] of levelDefs.entries()) {
+    levels.push(
+      await prisma.matrixLevel.upsert({
+        where: { matrixId_code: { matrixId: matrix.id, code: def.code } },
+        update: {},
+        create: {
+          matrixId: matrix.id,
+          code: def.code,
+          label: { de: def.label, fr: '', it: '', en: '' },
+          sortOrder: i,
+        },
+      }),
+    );
+  }
+
   // 5) Ein Kompetenzband
   const band = await prisma.competenceBand.upsert({
     where: { id: '00000000-0000-0000-0000-0000000b0001' },
@@ -96,29 +126,15 @@ async function main(): Promise<void> {
     create: { bandId: band.id, actionGoalId: goal1.id },
   });
 
-  // 6) Drei Kompetenzfelder (Gütestufen) + Deskriptoren
-  const levels: { level: CompetenceLevel; suffix: string; text: string }[] = [
-    { level: 'BEGINNER', suffix: 'B', text: 'Ich kann einen Webserver installieren.' },
-    {
-      level: 'INTERMEDIATE',
-      suffix: 'I',
-      text: 'Ich kann einen Webserver konfigurieren und absichern.',
-    },
-    {
-      level: 'ADVANCED',
-      suffix: 'A',
-      text: 'Ich kann einen Webserver für den Produktivbetrieb optimieren.',
-    },
-  ];
-
-  for (const { level, suffix, text } of levels) {
+  // 6) Ein Kompetenzfeld je Gütestufe + Deskriptoren
+  for (const [i, level] of levels.entries()) {
     const field = await prisma.competenceField.upsert({
-      where: { bandId_level: { bandId: band.id, level } },
+      where: { bandId_levelId: { bandId: band.id, levelId: level.id } },
       update: {},
       create: {
         bandId: band.id,
-        level,
-        code: `${band.code}${suffix}`,
+        levelId: level.id,
+        code: `${band.code}${level.code}`,
       },
     });
 
@@ -127,7 +143,7 @@ async function main(): Promise<void> {
       update: {},
       create: {
         fieldId: field.id,
-        text: { de: text, fr: '', it: '', en: '' },
+        text: { de: levelDefs[i].text, fr: '', it: '', en: '' },
       },
     });
   }

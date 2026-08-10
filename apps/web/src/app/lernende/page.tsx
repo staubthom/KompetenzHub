@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppShell from '../../components/AppShell';
 import EvidenceSubmitPanel from '../../components/EvidenceSubmitPanel';
 import { useToast } from '../../components/ToastProvider';
-import { useI18n, localized } from '../../lib/i18n';
+import { useI18n, localized, levelLabel } from '../../lib/i18n';
 import {
   classes,
   matrix as matrixApi,
@@ -15,8 +15,6 @@ import {
   type CompetenceField,
   type StudentEvidence,
 } from '../../lib/api';
-
-const LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
 
 function chipIcon(status?: string): string {
   switch (status) {
@@ -163,6 +161,8 @@ export default function LernendeMatrixPage() {
   }
 
   const bands: Band[] = matrix?.matrix?.bands ?? [];
+  // Spalten der Matrix: frei definierte Gütestufen (beliebig viele).
+  const levels = matrix?.matrix?.levels ?? [];
   const hasClasses = enrollments && enrollments.length > 0;
 
   // Punkte-Zusammenfassung des Moduls: bereits korrigierte vs. total mögliche
@@ -250,8 +250,8 @@ export default function LernendeMatrixPage() {
                 <thead>
                   <tr>
                     <th>{t('mx.band')}</th>
-                    {LEVELS.map((lvl) => (
-                      <th key={lvl}>{t(`level.${lvl}`)}</th>
+                    {levels.map((lvl) => (
+                      <th key={lvl.id}>{levelLabel(lvl, locale)}</th>
                     ))}
                   </tr>
                 </thead>
@@ -264,12 +264,14 @@ export default function LernendeMatrixPage() {
                           <div className="band-desc">{localized(band.description, locale)}</div>
                         )}
                       </td>
-                      {LEVELS.map((lvl) => {
-                        const field = band.fields.find((f: CompetenceField) => f.level === lvl);
+                      {levels.map((lvl) => {
+                        const field = band.fields.find(
+                          (f: CompetenceField) => f.levelId === lvl.id,
+                        );
                         const evidences = field?.evidences ?? [];
                         const descText = localized(field?.descriptor?.text, locale);
                         return (
-                          <td key={lvl} className="smatrix-cell">
+                          <td key={lvl.id} className="smatrix-cell">
                             {descText ? (
                               <>
                                 <span className="field-code">{field!.code}</span>

@@ -57,7 +57,10 @@ check('Logins', !!a && !!b && !!c && !!student);
 const modNum = `CO${stamp}`;
 const mod = await req('POST', '/modules', { number: modNum, title: { de: 'Co-Modul' } }, a);
 const moduleId = mod.body?.id;
-const matrixId = (await req('GET', `/modules/${moduleId}`, null, a)).body?.matrix?.id;
+const modDetail = (await req('GET', `/modules/${moduleId}`, null, a)).body;
+const matrixId = modDetail?.matrix?.id;
+// Gütestufen sind frei definierbar – IDs aus der Matrix beziehen statt fixer Enum-Werte.
+const levelId = (code) => (modDetail?.matrix?.levels ?? []).find((l) => l.code === code)?.id ?? null;
 const hz = await req(
   'POST',
   `/modules/${moduleId}/action-goals`,
@@ -135,7 +138,7 @@ check(
 const bGrade = await req(
   'POST',
   `/submissions/${submissionId}/evaluation`,
-  { points: 8, level: 'ADVANCED' },
+  { points: 8, levelId: levelId('L3') },
   b,
 );
 check(

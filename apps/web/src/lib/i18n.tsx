@@ -77,10 +77,17 @@ const de: Record<string, string> = {
   'theme.dark': 'Dunkel',
   'theme.gray': 'Grau',
   // Gütestufen
-  'level.BEGINNER': 'Beginner',
-  'level.INTERMEDIATE': 'Intermediate',
-  'level.ADVANCED': 'Advanced',
-  'level.NOT_MET': 'nicht erfüllt',
+  'level.notMet': 'nicht erfüllt',
+  'level.manage': 'Gütestufen',
+  'level.add': 'Stufe hinzufügen',
+  'level.edit': 'Stufe bearbeiten',
+  'level.code': 'Kürzel',
+  'level.label': 'Beschriftung',
+  'level.remove': 'Stufe löschen',
+  'level.removeConfirm': 'Gütestufe „{name}" mit allen zugehörigen Feldern löschen?',
+  'level.lastOne': 'Die letzte Gütestufe kann nicht gelöscht werden.',
+  'level.moveLeft': 'Nach links',
+  'level.moveRight': 'Nach rechts',
   // Status
   'status.OPEN': 'offen',
   'status.SUBMITTED': 'eingereicht',
@@ -363,7 +370,6 @@ const de: Record<string, string> = {
   'bw.pointsAchieved': 'Erreichte Punkte',
   'bw.max': 'Max',
   'bw.level': 'Gütestufe',
-  'bw.levelNone': '— keine —',
   'bw.feedback': 'Feedback',
   'bw.feedbackPlaceholder': 'Rückmeldung an die/den Lernende:n …',
   'bw.saveGrade': '✓ Bewertung speichern & freigeben',
@@ -844,10 +850,17 @@ const fr: Record<string, string> = {
   'theme.light': 'Clair',
   'theme.dark': 'Sombre',
   'theme.gray': 'Gris',
-  'level.BEGINNER': 'Débutant',
-  'level.INTERMEDIATE': 'Intermédiaire',
-  'level.ADVANCED': 'Avancé',
-  'level.NOT_MET': 'non atteint',
+  'level.notMet': 'non atteint',
+  'level.manage': 'Niveaux',
+  'level.add': 'Ajouter un niveau',
+  'level.edit': 'Modifier le niveau',
+  'level.code': 'Code',
+  'level.label': 'Libellé',
+  'level.remove': 'Supprimer le niveau',
+  'level.removeConfirm': 'Supprimer le niveau « {name} » et tous ses champs ?',
+  'level.lastOne': 'Le dernier niveau ne peut pas être supprimé.',
+  'level.moveLeft': 'Vers la gauche',
+  'level.moveRight': 'Vers la droite',
   'status.OPEN': 'ouvert',
   'status.SUBMITTED': 'soumis',
   'status.IN_REVIEW': 'en cours',
@@ -1112,7 +1125,6 @@ const fr: Record<string, string> = {
   'bw.pointsAchieved': 'Points obtenus',
   'bw.max': 'Max',
   'bw.level': 'Niveau',
-  'bw.levelNone': '— aucun —',
   'bw.feedback': 'Feedback',
   'bw.feedbackPlaceholder': 'Retour à l’apprenant·e …',
   'bw.saveGrade': '✓ Enregistrer & publier l’évaluation',
@@ -1590,10 +1602,17 @@ const it: Record<string, string> = {
   'theme.light': 'Chiaro',
   'theme.dark': 'Scuro',
   'theme.gray': 'Grigio',
-  'level.BEGINNER': 'Principiante',
-  'level.INTERMEDIATE': 'Intermedio',
-  'level.ADVANCED': 'Avanzato',
-  'level.NOT_MET': 'non raggiunto',
+  'level.notMet': 'non raggiunto',
+  'level.manage': 'Livelli',
+  'level.add': 'Aggiungi livello',
+  'level.edit': 'Modifica livello',
+  'level.code': 'Codice',
+  'level.label': 'Etichetta',
+  'level.remove': 'Elimina livello',
+  'level.removeConfirm': 'Eliminare il livello «{name}» con tutti i campi associati?',
+  'level.lastOne': "L'ultimo livello non può essere eliminato.",
+  'level.moveLeft': 'A sinistra',
+  'level.moveRight': 'A destra',
   'status.OPEN': 'aperto',
   'status.SUBMITTED': 'inviato',
   'status.IN_REVIEW': 'in revisione',
@@ -1858,7 +1877,6 @@ const it: Record<string, string> = {
   'bw.pointsAchieved': 'Punti raggiunti',
   'bw.max': 'Max',
   'bw.level': 'Livello',
-  'bw.levelNone': '— nessuno —',
   'bw.feedback': 'Feedback',
   'bw.feedbackPlaceholder': 'Riscontro allo studente …',
   'bw.saveGrade': '✓ Salva & pubblica la valutazione',
@@ -2334,10 +2352,17 @@ const en: Record<string, string> = {
   'theme.light': 'Light',
   'theme.dark': 'Dark',
   'theme.gray': 'Gray',
-  'level.BEGINNER': 'Beginner',
-  'level.INTERMEDIATE': 'Intermediate',
-  'level.ADVANCED': 'Advanced',
-  'level.NOT_MET': 'not met',
+  'level.notMet': 'not met',
+  'level.manage': 'Levels',
+  'level.add': 'Add level',
+  'level.edit': 'Edit level',
+  'level.code': 'Code',
+  'level.label': 'Label',
+  'level.remove': 'Delete level',
+  'level.removeConfirm': 'Delete level "{name}" including all its fields?',
+  'level.lastOne': 'The last level cannot be deleted.',
+  'level.moveLeft': 'Move left',
+  'level.moveRight': 'Move right',
   'status.OPEN': 'open',
   'status.SUBMITTED': 'submitted',
   'status.IN_REVIEW': 'in review',
@@ -2598,7 +2623,6 @@ const en: Record<string, string> = {
   'bw.pointsAchieved': 'Points achieved',
   'bw.max': 'Max',
   'bw.level': 'Level',
-  'bw.levelNone': '— none —',
   'bw.feedback': 'Feedback',
   'bw.feedbackPlaceholder': 'Feedback to the learner …',
   'bw.saveGrade': '✓ Save & publish grade',
@@ -3036,6 +3060,18 @@ export function localized(
 ): string {
   if (!field) return '';
   return field[locale] ?? field.de ?? Object.values(field)[0] ?? '';
+}
+
+/**
+ * Beschriftung einer frei definierten Gütestufe. Fällt auf den stabilen Code
+ * zurück, solange für die aktive Sprache noch kein Label erfasst wurde.
+ */
+export function levelLabel(
+  level: { code: string; label?: Record<string, string> | null } | undefined | null,
+  locale: Locale,
+): string {
+  if (!level) return '';
+  return localized(level.label, locale) || level.code;
 }
 
 export function LocaleProvider({

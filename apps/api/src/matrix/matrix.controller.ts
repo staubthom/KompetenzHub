@@ -12,17 +12,12 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { CompetenceLevel, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { CurrentUser, Roles } from '../auth/decorators';
 import type { RequestContext } from '../common/request-context';
 import { PrismaService } from '../prisma/prisma.service';
 
-const LEVELS: CompetenceLevel[] = [
-  CompetenceLevel.BEGINNER,
-  CompetenceLevel.INTERMEDIATE,
-  CompetenceLevel.ADVANCED,
-];
 
 @Controller()
 export class MatrixController {
@@ -64,12 +59,14 @@ export class MatrixController {
     const matrix = await this.prisma.competenceMatrix.findUnique({
       where: { moduleId },
       include: {
+        levels: { orderBy: { sortOrder: 'asc' } },
         bands: {
           orderBy: { sortOrder: 'asc' },
           include: {
             fields: {
-              orderBy: { level: 'asc' },
+              orderBy: { level: { sortOrder: 'asc' } },
               include: {
+
                 descriptor: true,
                 evidences: {
                   orderBy: { evidence: { sortOrder: 'asc' } },
@@ -121,9 +118,154 @@ export class MatrixController {
   }
 
   /**
-   * POST /matrices/:matrixId/bands
-   * Legt ein neues Kompetenzband an (inkl. automatisch erstellter Felder für B/I/A).
+   * POST /matrices/:matrixId/levels
+   * Legt eine neue Gütestufe an und erzeugt für jedes bestehende Band ein
+   * zugehöriges Kompetenzfeld. `label` ist frei beschriftbar (i18n), `code` ist der
+   * stabile Schlüssel (z. B. "L4", "A2.1"). Fehlt der Code, wird er generiert.
    */
+  @Post('matrices/:matrixId/levels')
+  @Roles(Role.TEACHER, Role.ADMIN)
+  async createLevel(
+    @Param('matrixId') matrixId: string,
+    @Body() dto: Record<string, unknown>,
+    @CurrentUser() user: RequestContext,
+  ) {
+    await this.assertMatrixAccess(matrixId, user.tenantId);
+
+    const existing = await this.prisma.matrixLevel.findMany({
+      where: { matrixId },
+      orderBy: { sortOrder: 'desc' },
+      select: { code: true, sortOrder: true },
+    });
+    const sortOrder = (existing[0]?.sortOrder ?? 0) + 1;
+
+    // Code bestimmen: expliziter Wunsch, sonst generiert ("L" + nächste freie Nummer).
+    let code = String(dto.code ?? '').trim();
+    if (!code) {
+      const used = new Set(existing.map((l) => l.code));
+      let n = existing.length + 1;
+      while (used.has(`L${n}`)) n += 1;
+      code = `L${n}`;
+    }
+    if (existing.some((l) => l.code === code)) {
+      throw new BadRequestException(`Stufe mit Code "${code}" existiert bereits.`);
+    }
+
+    const bands = await this.prisma.competenceBand.findMany({
+      where: { matrixId },
+      select: { id: true, code: true },
+    });
+
+    return this.prisma.matrixLevel.create({
+      data: {
+        matrixId,
+        code,
+        label: (dto.label ?? {}) as Prisma.InputJsonValue,
+        sortOrder,
+        // Für jedes bestehende Band direkt ein Feld erzeugen, damit das Raster
+        // rechteckig bleibt (Band × Stufe).
+        fields: {
+          create: bands.map((band) => ({
+            bandId: band.id,
+            code: `${band.code}${code}`,
+          })),
+        },
+      },
+      include: { fields: { include: { descriptor: true } } },
+    });
+  }
+
+  /**
+   * PATCH /levels/:id
+   * Ändert Beschriftung (i18n `label`), `code` oder `sortOrder` einer Gütestufe.
+   */
+  @Patch('levels/:id')
+  @Roles(Role.TEACHER, Role.ADMIN)
+  async updateLevel(
+    @Param('id') id: string,
+    @Body() dto: Record<string, unknown>,
+    @CurrentUser() user: RequestContext,
+  ) {
+    const level = await this.prisma.matrixLevel.findUnique({
+      where: { id },
+      select: { id: true, matrixId: true, code: true },
+    });
+    if (!level) throw new NotFoundException('Gütestufe nicht gefunden.');
+    await this.assertMatrixAccess(level.matrixId, user.tenantId);
+
+    let newCode: string | undefined;
+    if (dto.code !== undefined) {
+      newCode = String(dto.code).trim();
+      if (!newCode) throw new BadRequestException('"code" darf nicht leer sein.');
+      if (newCode !== level.code) {
+        const clash = await this.prisma.matrixLevel.findFirst({
+          where: { matrixId: level.matrixId, code: newCode, id: { not: id } },
+          select: { id: true },
+        });
+        if (clash) throw new BadRequestException(`Stufe mit Code "${newCode}" existiert bereits.`);
+      }
+    }
+
+    await this.prisma.matrixLevel.update({
+      where: { id },
+      data: {
+        ...(newCode !== undefined && { code: newCode }),
+        ...(dto.label !== undefined && { label: dto.label as Prisma.InputJsonValue }),
+        ...(dto.sortOrder !== undefined && { sortOrder: Number(dto.sortOrder) }),
+      },
+    });
+
+    // Feld-Codes an geänderten Stufen-Code angleichen (Band-Code + Stufen-Code).
+    if (newCode !== undefined && newCode !== level.code) {
+      const fields = await this.prisma.competenceField.findMany({
+        where: { levelId: id },
+        select: { id: true, band: { select: { code: true } } },
+      });
+      await this.prisma.$transaction(
+        fields.map((f) =>
+          this.prisma.competenceField.update({
+            where: { id: f.id },
+            data: { code: `${f.band.code}${newCode}` },
+          }),
+        ),
+      );
+    }
+
+    return this.prisma.matrixLevel.findUnique({
+      where: { id },
+      include: { fields: { include: { descriptor: true } } },
+    });
+  }
+
+  /**
+   * DELETE /levels/:id
+   * Entfernt eine Gütestufe inklusive aller zugehörigen Felder (Cascade). Die
+   * letzte verbleibende Stufe einer Matrix kann nicht gelöscht werden.
+   */
+  @Delete('levels/:id')
+  @HttpCode(204)
+  @Roles(Role.TEACHER, Role.ADMIN)
+  async deleteLevel(@Param('id') id: string, @CurrentUser() user: RequestContext) {
+    const level = await this.prisma.matrixLevel.findUnique({
+      where: { id },
+      select: { matrixId: true },
+    });
+    if (!level) throw new NotFoundException('Gütestufe nicht gefunden.');
+    await this.assertMatrixAccess(level.matrixId, user.tenantId);
+
+    const count = await this.prisma.matrixLevel.count({ where: { matrixId: level.matrixId } });
+    if (count <= 1) {
+      throw new BadRequestException('Die letzte Gütestufe einer Matrix kann nicht gelöscht werden.');
+    }
+
+    await this.prisma.matrixLevel.delete({ where: { id } });
+  }
+
+  /**
+   * POST /matrices/:matrixId/bands
+   * Legt ein neues Kompetenzband an (inkl. automatisch erstellter Felder je Gütestufe).
+   */
+
   @Post('matrices/:matrixId/bands')
   @Roles(Role.TEACHER, Role.ADMIN)
   async createBand(
@@ -142,7 +284,14 @@ export class MatrixController {
     });
     const sortOrder = (last?.sortOrder ?? 0) + 1;
 
-    // Band anlegen + Felder für alle drei Gütestufen in einem Zug
+    // Gütestufen dieser Matrix laden – die Feldanzahl je Band ergibt sich dynamisch.
+    const levels = await this.prisma.matrixLevel.findMany({
+      where: { matrixId },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true, code: true },
+    });
+
+    // Band anlegen + für jede vorhandene Gütestufe ein Feld erzeugen
     const band = await this.prisma.competenceBand.create({
       data: {
         matrixId,
@@ -151,9 +300,9 @@ export class MatrixController {
         weight: dto.weight !== undefined ? Number(dto.weight) : 1.0,
         sortOrder,
         fields: {
-          create: LEVELS.map((level) => ({
-            level,
-            code: `${code}${level.charAt(0)}`,
+          create: levels.map((level) => ({
+            levelId: level.id,
+            code: `${code}${level.code}`,
           })),
         },
       },
@@ -162,6 +311,7 @@ export class MatrixController {
         actionGoals: true,
       },
     });
+
 
     // Handlungsziele verknüpfen, falls angegeben
     if (Array.isArray(dto.actionGoalIds) && dto.actionGoalIds.length > 0) {

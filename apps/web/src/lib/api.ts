@@ -276,6 +276,20 @@ export const matrix = {
     }>,
   ) => apiFetch<Band>(`/bands/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   removeBand: (id: string) => apiFetch<void>(`/bands/${id}`, { method: 'DELETE' }),
+
+  // ── Gütestufen (Matrix-Spalten) – Anzahl und Beschriftung sind frei ──
+  /** Legt eine Stufe an; für jedes bestehende Band entsteht automatisch ein Feld. */
+  createLevel: (matrixId: string, data: { code?: string; label?: Record<string, string> }) =>
+    apiFetch<MatrixLevel>(`/matrices/${matrixId}/levels`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateLevel: (
+    id: string,
+    data: Partial<{ code: string; label: Record<string, string>; sortOrder: number }>,
+  ) => apiFetch<MatrixLevel>(`/levels/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  /** Löscht die Stufe samt zugehöriger Felder. Die letzte Stufe bleibt bestehen. */
+  removeLevel: (id: string) => apiFetch<void>(`/levels/${id}`, { method: 'DELETE' }),
 };
 
 // Descriptors (FA-04)
@@ -378,7 +392,7 @@ export const evidence = {
       fileKey?: string;
       fileName?: string;
       points?: number;
-      level?: string;
+      levelId?: string | null;
       feedback?: string;
     },
   ) =>
@@ -590,7 +604,7 @@ export const submissions = {
   },
   detail: (id: string) => apiFetch<SubmissionDetail>(`/submissions/${id}`),
   history: (id: string) => apiFetch<HistoryEntry[]>(`/submissions/${id}/history`),
-  evaluate: (id: string, data: { points?: number; level?: string; feedback?: string }) =>
+  evaluate: (id: string, data: { points?: number; levelId?: string | null; feedback?: string }) =>
     apiFetch<unknown>(`/submissions/${id}/evaluation`, {
       method: 'POST',
       body: JSON.stringify(data),
@@ -757,7 +771,7 @@ export interface AiTestResult {
 export interface AiAssessment {
   id: string;
   suggestedPoints: number | null;
-  suggestedLevel: string | null;
+  suggestedLevelId: string | null;
   feedback: string;
   reasoning: { criterion: string; comment: string }[];
   model: string | null;
@@ -768,7 +782,9 @@ export interface LearningPathStepDef {
   id: string;
   fieldId: string;
   code: string;
-  level: string;
+  levelId: string;
+  levelCode: string;
+  levelLabel: Record<string, string>;
   sortOrder: number;
 }
 
@@ -783,7 +799,9 @@ export interface ActivePathStep {
   id: string;
   fieldId: string;
   code: string;
-  level: string;
+  levelId: string;
+  levelCode: string;
+  levelLabel: Record<string, string>;
   bandCode: string;
   descriptor: Record<string, string> | null;
   status: 'OPEN' | 'SUBMITTED' | 'GRADED' | 'REJECTED';
@@ -860,7 +878,20 @@ export interface ActionGoal {
 
 export interface MatrixFull {
   id: string;
+  /** Spalten der Matrix – aufsteigend nach sortOrder, beliebig viele. */
+  levels: MatrixLevel[];
   bands: Band[];
+}
+
+/**
+ * Frei definierbare Gütestufe (= Matrix-Spalte). `code` ist der stabile Schlüssel
+ * (z. B. "L1", "A1.1"), `label` die frei wählbare i18n-Beschriftung.
+ */
+export interface MatrixLevel {
+  id: string;
+  code: string;
+  label: Record<string, string>;
+  sortOrder: number;
 }
 
 export interface Band {
@@ -875,7 +906,8 @@ export interface Band {
 
 export interface CompetenceField {
   id: string;
-  level: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+  /** Referenz auf MatrixLevel.id – ersetzt das frühere fixe Level-Enum. */
+  levelId: string;
   code: string;
   descriptor: Descriptor | null;
   evidences?: { evidence: FieldEvidence }[];
@@ -1019,7 +1051,9 @@ export interface LastSubmission {
   id: string;
   status: string;
   points: string | null;
-  achievedLevel: string | null;
+  achievedLevelId: string | null;
+  /** Erreichte Gütestufe inkl. frei gewählter Beschriftung (null = nicht erfüllt). */
+  achievedLevel: { id: string; code: string; label: Record<string, string> } | null;
   feedback: string | null;
   rejectionReason: string | null;
 }
@@ -1056,7 +1090,7 @@ export interface SubmissionListItem {
 export interface HistoryEntry {
   id: string;
   changeType: string;
-  achievedLevel: string | null;
+  achievedLevelId: string | null;
   points: string | null;
   feedback: string | null;
   source: string;
@@ -1092,7 +1126,7 @@ export interface ProgressEvidence {
 export interface ProgressField {
   id: string;
   code: string;
-  level: string;
+  levelId: string;
   evidenceCount: number;
 }
 export interface ClassProgress {
@@ -1106,6 +1140,8 @@ export interface ClassProgress {
   maxPoints: number;
   /** Eindeutige Nachweise (Aufgaben) des Moduls – für CSV-Export. */
   evidences: ProgressEvidence[];
+  /** Gütestufen der Matrix – Spaltenreihenfolge der Fortschrittsansicht. */
+  levels: MatrixLevel[];
   bands: {
     id: string;
     code: string;
@@ -1140,9 +1176,11 @@ export interface SubmissionDetail {
     dueAt: string | null;
   };
   enrollment: { displayName: string; class: { id: string; name: string } | null };
+  /** Auswählbare Gütestufen der zugehörigen Matrix (aufsteigend sortiert). */
+  levels: MatrixLevel[];
   evaluation: {
     points: string | null;
-    achievedLevel: string | null;
+    achievedLevelId: string | null;
     feedback: string;
     rejectionReason: string | null;
   } | null;

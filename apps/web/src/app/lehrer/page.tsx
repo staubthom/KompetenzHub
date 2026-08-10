@@ -7,14 +7,8 @@ import AppShell from '../../components/AppShell';
 import PluginSlot from '../../components/PluginSlot';
 import StorageUsagePanel from '../../components/StorageUsagePanel';
 import { useToast } from '../../components/ToastProvider';
-import { useI18n, localized } from '../../lib/i18n';
+import { useI18n, localized, levelLabel } from '../../lib/i18n';
 import { classes, dashboard, type ClassSummary, type ClassProgress } from '../../lib/api';
-
-const LEVEL_SHORT: Record<string, string> = {
-  BEGINNER: 'B',
-  INTERMEDIATE: 'I',
-  ADVANCED: 'A',
-};
 
 export default function LehrerDashboardPage() {
   const router = useRouter();
@@ -53,8 +47,17 @@ export default function LehrerDashboardPage() {
     })();
   }, [selectedId, toast, t]);
 
+  // Spaltenkürzel der Heatmap: Band-Code + Code der frei definierten Gütestufe.
+  const levelById = new Map((progress?.levels ?? []).map((l) => [l.id, l]));
   const fields =
-    progress?.bands.flatMap((b) => b.fields.map((f) => ({ ...f, band: b.code }))) ?? [];
+    progress?.bands.flatMap((b) =>
+      b.fields.map((f) => ({
+        ...f,
+        band: b.code,
+        levelCode: levelById.get(f.levelId)?.code ?? '',
+        levelName: levelLabel(levelById.get(f.levelId), locale),
+      })),
+    ) ?? [];
 
   /** Heatmap als CSV exportieren: erreichte Punkte je Aufgabe und Lernende:r. */
   function exportCsv() {
@@ -231,9 +234,9 @@ export default function LehrerDashboardPage() {
                     <tr>
                       <th className="hm-name">{t('dash.colLearner')}</th>
                       {fields.map((f) => (
-                        <th key={f.id} title={`${f.band} · ${f.level}`}>
+                        <th key={f.id} title={`${f.band} · ${f.levelName}`}>
                           {f.band}
-                          {LEVEL_SHORT[f.level]}
+                          {f.levelCode}
                         </th>
                       ))}
                       <th>{t('dash.colProgress')}</th>
@@ -255,7 +258,7 @@ export default function LehrerDashboardPage() {
                                 ? '!'
                                 : '·';
                           const clickable = f.evidenceCount > 0 && status !== 'OPEN';
-                          const cellLabel = `${f.band}${LEVEL_SHORT[f.level]} · ${t(`status.${status}`)}`;
+                          const cellLabel = `${f.band}${f.levelCode} · ${t(`status.${status}`)}`;
                           return (
                             <td key={f.id} className="hm-cell-td">
                               {clickable ? (
