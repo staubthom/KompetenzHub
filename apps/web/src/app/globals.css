@@ -436,6 +436,15 @@ a {
   margin-bottom: 20px;
   flex-wrap: wrap;
 }
+
+/* Such-/Filterzeile über einer Liste (z. B. Bewerten: Lernende:r, Nachweis). */
+.filterbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
 .page-head h1 {
   font-size: 21px;
   margin: 0 0 2px;

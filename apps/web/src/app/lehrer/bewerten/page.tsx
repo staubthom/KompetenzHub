@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import AppShell from '../../../components/AppShell';
 import SubmissionGrader from '../../../components/SubmissionGrader';
 import { useToast } from '../../../components/ToastProvider';
@@ -19,14 +20,27 @@ function isLate(submittedAt: string | null, dueAt: string | null): boolean {
   return new Date(submittedAt) > new Date(dueAt);
 }
 
-export default function BewertenPage() {
+function BewertenPageInner() {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [list, setList] = useState<SubmissionListItem[] | null>(null);
   const [classList, setClassList] = useState<ClassSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState('SUBMITTED');
   const [classFilter, setClassFilter] = useState('');
+  // Suche/Filter über die geladene Liste (FA: Lernende:r und Nachweis finden).
+  const [search, setSearch] = useState('');
+  const [learnerFilter, setLearnerFilter] = useState('');
+  const [evidenceFilter, setEvidenceFilter] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
   const toast = useToast();
+
+  // Deep-Link aus der Fortschritts-Heatmap: ?submission=<id> öffnet die Bewertung
+  // direkt, ohne dass in der Liste gesucht werden muss.
+  const deepLinkId = searchParams.get('submission');
+  useEffect(() => {
+    if (deepLinkId) setActiveId(deepLinkId);
+  }, [deepLinkId]);
 
   async function loadList() {
     try {
@@ -54,16 +68,52 @@ export default function BewertenPage() {
     })();
   }, []);
 
+  // Auswahllisten aus der ungefilterten Liste, damit die Optionen beim Filtern
+  // nicht zusammenschrumpfen.
+  const learnerOptions = useMemo(() => {
+    const names = new Set((list ?? []).map((s) => s.enrollment.displayName));
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [list]);
+
+  const evidenceOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const s of list ?? []) byId.set(s.evidence.id, localized(s.evidence.title, locale));
+    return [...byId.entries()]
+      .map(([id, title]) => ({ id, title }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }, [list, locale]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (list ?? []).filter((s) => {
+      if (learnerFilter && s.enrollment.displayName !== learnerFilter) return false;
+      if (evidenceFilter && s.evidence.id !== evidenceFilter) return false;
+      if (!q) return true;
+      // Freitext trifft Name der lernenden Person ODER Titel des Nachweises.
+      const haystack = `${s.enrollment.displayName} ${localized(s.evidence.title, locale)}`;
+      return haystack.toLowerCase().includes(q);
+    });
+  }, [list, search, learnerFilter, evidenceFilter, locale]);
+
+  const filtersActive = !!(search.trim() || learnerFilter || evidenceFilter);
+
+  function resetFilters() {
+    setSearch('');
+    setLearnerFilter('');
+    setEvidenceFilter('');
+  }
+
+  /** Zurück aus der Bewertung: Deep-Link-Parameter entfernen, damit er nicht klebt. */
+  function closeGrader() {
+    setActiveId(null);
+    if (deepLinkId) router.replace('/lehrer/bewerten');
+    void loadList();
+  }
+
   if (activeId) {
     return (
       <AppShell>
-        <SubmissionGrader
-          id={activeId}
-          onBack={() => {
-            setActiveId(null);
-            void loadList();
-          }}
-        />
+        <SubmissionGrader id={activeId} onBack={closeGrader} onSaved={() => void loadList()} />
       </AppShell>
     );
   }
@@ -104,6 +154,59 @@ export default function BewertenPage() {
         </div>
       </div>
 
+      {/* Suchen/Filtern nach lernender Person und Nachweis */}
+      <div className="filterbar">
+        <input
+          type="search"
+          className="text-input"
+          style={{ flex: '1 1 220px', minWidth: 180 }}
+          placeholder={t('bw.searchPlaceholder')}
+          aria-label={t('bw.searchPlaceholder')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          className="inline-select"
+          style={{ minWidth: 170 }}
+          aria-label={t('bw.filterLearner')}
+          value={learnerFilter}
+          onChange={(e) => setLearnerFilter(e.target.value)}
+        >
+          <option value="">{t('bw.allLearners')}</option>
+          {learnerOptions.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <select
+          className="inline-select"
+          style={{ minWidth: 190 }}
+          aria-label={t('bw.filterEvidence')}
+          value={evidenceFilter}
+          onChange={(e) => setEvidenceFilter(e.target.value)}
+        >
+          <option value="">{t('bw.allEvidences')}</option>
+          {evidenceOptions.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.title}
+            </option>
+          ))}
+        </select>
+        {filtersActive && (
+          <>
+            <button className="btn sm" onClick={resetFilters}>
+              {t('bw.resetFilters')}
+            </button>
+            <span className="kh-muted" style={{ fontSize: 12 }}>
+              {t('bw.matchCount')
+                .replace('{n}', String(filtered.length))
+                .replace('{total}', String(list?.length ?? 0))}
+            </span>
+          </>
+        )}
+      </div>
+
       <div className="panel">
         {!list ? (
           <div className="loading">{t('bw.loading')}</div>
@@ -113,6 +216,14 @@ export default function BewertenPage() {
             <p>
               {t('bw.emptyStatus')} „{t(`status.${statusFilter}`)}".
             </p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty">
+            <span className="ic">⌕</span>
+            <p>{t('bw.noMatches')}</p>
+            <button className="btn sm" onClick={resetFilters}>
+              {t('bw.resetFilters')}
+            </button>
           </div>
         ) : (
           <table className="table">
@@ -127,7 +238,7 @@ export default function BewertenPage() {
               </tr>
             </thead>
             <tbody>
-              {list.map((s) => (
+              {filtered.map((s) => (
                 <tr key={s.id}>
                   <td>{s.enrollment.displayName}</td>
                   <td>{localized(s.evidence.title, locale)}</td>
@@ -157,5 +268,13 @@ export default function BewertenPage() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+export default function BewertenPage() {
+  return (
+    <Suspense>
+      <BewertenPageInner />
+    </Suspense>
   );
 }

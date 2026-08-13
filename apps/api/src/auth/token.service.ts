@@ -55,7 +55,11 @@ function fromBase64url(input: string): Buffer {
 export class TokenService {
   private readonly logger = new Logger(TokenService.name);
   private readonly secret = process.env.JWT_SIGNING_KEY ?? 'dev-insecure-signing-key-change-me';
-  private readonly ttlSeconds = Number(process.env.JWT_TTL_SECONDS ?? 15 * 60);
+  /**
+   * Lebensdauer des Session-JWT = Dauer der Sitzung (Default 5 h). Absolut ab dem
+   * Login gerechnet, nicht inaktivitätsbasiert – ein Refresh-Verfahren gibt es nicht.
+   */
+  private readonly ttlSeconds = Number(process.env.JWT_TTL_SECONDS ?? 5 * 60 * 60);
 
   constructor() {
     if (this.secret === 'dev-insecure-signing-key-change-me') {

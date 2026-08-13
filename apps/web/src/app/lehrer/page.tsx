@@ -257,17 +257,21 @@ export default function LehrerDashboardPage() {
                               : status === 'REJECTED'
                                 ? '!'
                                 : '·';
-                          const clickable = f.evidenceCount > 0 && status !== 'OPEN';
-                          const cellLabel = `${f.band}${f.levelCode} · ${t(`status.${status}`)}`;
+                          // Klickbar nur mit konkreter Einreichung – sonst gibt es
+                          // nichts zu öffnen.
+                          const clickable = !!cell?.submissionId && status !== 'OPEN';
+                          const cellLabel = `${st.displayName} · ${f.band}${f.levelCode} · ${t(`status.${status}`)}`;
                           return (
                             <td key={f.id} className="hm-cell-td">
                               {clickable ? (
                                 <button
                                   type="button"
                                   className={`hm-cell hm-${status.toLowerCase()} hm-click`}
-                                  title={cellLabel}
-                                  aria-label={cellLabel}
-                                  onClick={() => router.push('/lehrer/bewerten')}
+                                  title={`${cellLabel} – ${t('dash.openSubmission')}`}
+                                  aria-label={`${cellLabel} – ${t('dash.openSubmission')}`}
+                                  onClick={() =>
+                                    router.push(`/lehrer/bewerten?submission=${cell.submissionId}`)
+                                  }
                                 >
                                   {label}
                                 </button>

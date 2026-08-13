@@ -118,6 +118,7 @@ export class DashboardService {
             where: { evidenceId: { in: allEvidenceIds }, enrollmentId: { in: enrollmentIds } },
             orderBy: { createdAt: 'desc' },
             select: {
+              id: true,
               evidenceId: true,
               enrollmentId: true,
               status: true,
@@ -141,7 +142,12 @@ export class DashboardService {
     const students = enrollments.map((en) => {
       const cells: Record<
         string,
-        { status: CellStatus; points: number | null; maxPoints: number | null }
+        {
+          status: CellStatus;
+          points: number | null;
+          maxPoints: number | null;
+          submissionId: string | null;
+        }
       > = {};
       let gradedFields = 0;
       let openCount = 0;
@@ -150,10 +156,16 @@ export class DashboardService {
         let best: CellStatus = 'OPEN';
         let points: number | null = null;
         let maxPoints: number | null = null;
+        // Einreichung, die den angezeigten Zellenstatus bestimmt – darauf verlinkt
+        // die Heatmap, damit der Klick genau das öffnet, was die Zelle zeigt.
+        let submissionId: string | null = null;
         for (const evId of evIds) {
           const s = latest.get(`${en.id}|${evId}`);
           const st = (s?.status as CellStatus) ?? 'OPEN';
-          if (rank[st] > rank[best]) best = st;
+          if (rank[st] > rank[best]) {
+            best = st;
+            submissionId = s?.id ?? null;
+          }
           if (st === 'GRADED' && s?.evaluation?.points != null) {
             points = (points ?? 0) + Number(s.evaluation.points);
             maxPoints =
@@ -161,7 +173,7 @@ export class DashboardService {
           }
         }
         // Felder ohne Nachweis bleiben OPEN/leer
-        cells[fieldId] = { status: best, points, maxPoints };
+        cells[fieldId] = { status: best, points, maxPoints, submissionId };
         if (best === 'GRADED') gradedFields += 1;
         if (best === 'SUBMITTED') openCount += 1;
       }

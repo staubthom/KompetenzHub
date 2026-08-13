@@ -1104,6 +1104,8 @@ export interface ProgressCell {
   status: 'OPEN' | 'SUBMITTED' | 'REJECTED' | 'GRADED';
   points: number | null;
   maxPoints: number | null;
+  /** Einreichung hinter dem angezeigten Status – Ziel des Klicks in der Heatmap. */
+  submissionId: string | null;
 }
 export interface ProgressStudent {
   enrollmentId: string;

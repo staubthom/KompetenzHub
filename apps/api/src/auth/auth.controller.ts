@@ -297,7 +297,9 @@ export class AuthController {
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
       path: '/',
-      maxAge: Number(process.env.JWT_TTL_SECONDS ?? 15 * 60) * 1000,
+      // Muss zur TTL in TokenService passen, sonst verschwindet das Cookie vor
+      // (oder überlebt) den Token-Ablauf.
+      maxAge: Number(process.env.JWT_TTL_SECONDS ?? 5 * 60 * 60) * 1000,
     });
   }
 }

@@ -75,7 +75,7 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       # In Produktion zwingend starke Werte in .env setzen (sonst bricht der Start ab).
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Bitte starken Wert in .env setzen}
-      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-900}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-18000}
       AI_CONFIG_ENC_KEY: ${AI_CONFIG_ENC_KEY:?Bitte starken Wert in .env setzen}
       DEV_LOGIN_ENABLED: 'true'
       AUTH_EXCHANGE_SECRET: ${AUTH_EXCHANGE_SECRET:-}
