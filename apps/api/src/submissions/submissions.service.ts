@@ -5,15 +5,11 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import {
-  EvaluationChangeType,
-  Prisma,
-  Role,
-  SubmissionStatus,
-} from '@prisma/client';
+import { EvaluationChangeType, Prisma, Role, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { S3Service } from '../storage/s3.service';
 import { AiService } from '../ai/ai.service';
+import { renderMarkdown } from '../common/markdown';
 
 export interface EvaluateDto {
   points?: number;
@@ -25,7 +21,6 @@ export interface EvaluateDto {
   feedback?: string;
 }
 
-
 interface AssessmentReasoning {
   criterion: string;
   comment: string;
@@ -33,6 +28,17 @@ interface AssessmentReasoning {
 
 /** Obergrenze für die freie Zusatzvorgabe der Lehrperson (Schutz vor Prompt-Aufblähung). */
 const GUIDANCE_MAX_CHARS = 4000;
+
+/**
+ * Grösste Markdown-Datei, die noch im Browser gerendert wird (1 MB ≈ 500 Seiten Text).
+ * Grössere Dateien sind kein Fliesstext mehr und werden nur zum Download angeboten.
+ */
+const MARKDOWN_MAX_BYTES = 1024 * 1024;
+
+/** Dateiendungen, die als Markdown angezeigt werden. */
+export function isMarkdownFile(fileName: string): boolean {
+  return /\.(md|markdown)$/i.test(fileName);
+}
 
 const GUIDANCE_SYSTEM_HINT =
   'Falls zusätzliche Vorgaben der Lehrperson mitgegeben werden, richte dich nach ihnen – ' +
@@ -170,11 +176,17 @@ export class SubmissionsService {
     const content = (sub.content ?? {}) as {
       files?: { key: string; name: string; kind: string }[];
     };
+    // Markdown wird über den Viewer angesehen; der direkte Link ist deshalb immer
+    // ein echter Download – sonst zeigt der Browser den Rohtext im Tab.
     const files = await Promise.all(
       (content.files ?? []).map(async (f) => ({
         name: f.name,
         kind: f.kind,
-        url: await this.s3.presignDownload(f.key),
+        url: await this.s3.presignDownload(
+          f.key,
+          900,
+          isMarkdownFile(f.name) ? { attachmentName: f.name } : {},
+        ),
       })),
     );
 
@@ -185,6 +197,39 @@ export class SubmissionsService {
     };
     const levels = sub.evidence.module.matrix?.levels ?? [];
     return { ...sub, enrollment, levels, fileUrl, files };
+  }
+
+  /**
+   * Eingereichte Markdown-Datei als sicheres HTML (FA-50): Die Lehrperson soll eine
+   * .md-Abgabe direkt ansehen können, ohne sie herunterladen und lokal öffnen zu
+   * müssen. Adressiert wird über den Index in derselben Dateiliste, die `detail`
+   * liefert. Zusätzlich kommt eine kurzlebige Download-URL zurück, damit die Datei
+   * aus der Ansicht heraus trotzdem gespeichert werden kann.
+   */
+  async fileMarkdown(id: string, index: number, tenantId: string, userId: string, roles: Role[]) {
+    const sub = await this.loadForRead(id, tenantId, userId, roles);
+    const files = this.attachedFiles(sub);
+    const file = Number.isInteger(index) ? files[index] : undefined;
+    if (!file) throw new NotFoundException('Datei nicht gefunden.');
+    if (!isMarkdownFile(file.name)) {
+      throw new UnprocessableEntityException('Diese Datei ist kein Markdown-Dokument.');
+    }
+
+    // Erst die Grösse prüfen: eine übergrosse Datei soll gar nicht erst in den
+    // Speicher der API geladen werden (die Obergrenze pro Nachweis ist frei setzbar).
+    const size = await this.s3.objectSize(file.key);
+    if (size !== null && size > MARKDOWN_MAX_BYTES) {
+      throw new UnprocessableEntityException(
+        `Die Datei ist für die Anzeige zu gross (max. ${Math.round(MARKDOWN_MAX_BYTES / 1024)} KB). Bitte herunterladen.`,
+      );
+    }
+    const bytes = await this.s3.getBytes(file.key);
+    const html = await renderMarkdown(bytes.toString('utf8'));
+    return {
+      name: file.name,
+      html,
+      downloadUrl: await this.s3.presignDownload(file.key, 900, { attachmentName: file.name }),
+    };
   }
 
   /** Bewerten (FA-60): Punkte/Level/Feedback, Status → graded, Historie. */
@@ -245,7 +290,6 @@ export class SubmissionsService {
       points: dto.points ?? null,
       levelId,
     });
-
 
     return evaluation;
   }
@@ -357,7 +401,6 @@ export class SubmissionsService {
       suggestedPoints: maxPoints != null ? Math.round(maxPoints * 0.7 * 100) / 100 : null,
       suggestedLevel: levelCodes[Math.floor(levelCodes.length / 2)] ?? 'NOT_MET',
       feedback:
-
         '[KI-Vorschlag] Die Einreichung erfüllt die wesentlichen Anforderungen. ' +
         'Achte beim nächsten Mal auf eine ausführlichere Begründung deiner Lösung.',
       reasoning: [
@@ -456,6 +499,57 @@ export class SubmissionsService {
     userId: string,
   ): boolean {
     return cls.ownerId === userId || cls.coTeachers.length > 0;
+  }
+
+  /**
+   * Lesezugriff auf eine Einreichung: Admin; ODER Lehrperson (Besitz/Co-Leitung);
+   * ODER die einreichende lernende Person. Anders als `loadInTenant` (Bewertung)
+   * sind archivierte Modulanlässe erlaubt – Ansehen ist keine Änderung.
+   */
+  private async loadForRead(id: string, tenantId: string, userId: string, roles: Role[]) {
+    const sub = await this.prisma.submission.findFirst({
+      where: { id, evidence: { tenantId } },
+      select: {
+        content: true,
+        fileKey: true,
+        fileName: true,
+        enrollment: {
+          select: {
+            userId: true,
+            class: {
+              select: {
+                ownerId: true,
+                coTeachers: { where: { userId }, select: { userId: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!sub) throw new NotFoundException('Einreichung nicht gefunden.');
+    const isAdmin = roles.includes(Role.ADMIN);
+    const isTeacher =
+      roles.includes(Role.TEACHER) && this.teacherHasClass(sub.enrollment.class, userId);
+    const isOwner = sub.enrollment.userId === userId;
+    if (!isAdmin && !isTeacher && !isOwner) {
+      throw new ForbiddenException('Kein Zugriff auf diese Einreichung.');
+    }
+    return sub;
+  }
+
+  /**
+   * Angehängte Dateien einer Einreichung in der Reihenfolge, in der sie angezeigt
+   * werden (Mehrfach-Dateien aus `content.files`, sonst die historische Einzeldatei).
+   * Diese Reihenfolge ist der Index, über den einzelne Dateien adressiert werden.
+   */
+  private attachedFiles(sub: {
+    content: unknown;
+    fileKey: string | null;
+    fileName: string | null;
+  }): { key: string; name: string }[] {
+    const content = (sub.content ?? {}) as { files?: { key: string; name: string }[] };
+    if (content.files?.length) return content.files;
+    return sub.fileKey ? [{ key: sub.fileKey, name: sub.fileName ?? 'datei' }] : [];
   }
 
   private async loadInTenant(id: string, tenantId: string, userId: string, roles: Role[]) {
@@ -616,7 +710,6 @@ export class SubmissionsService {
     };
   }
 
-
   private buildAssessmentPrompt(
     ctx: Awaited<ReturnType<typeof this.loadAiContext>>,
     guidance?: string,
@@ -707,7 +800,9 @@ export class SubmissionsService {
     // Matrix des Nachweises über die Kette Submission → Evidence → Modul → Matrix bestimmen.
     const sub = await this.prisma.submission.findUnique({
       where: { id: submissionId },
-      select: { evidence: { select: { module: { select: { matrix: { select: { id: true } } } } } } },
+      select: {
+        evidence: { select: { module: { select: { matrix: { select: { id: true } } } } } },
+      },
     });
     const matrixId = sub?.evidence.module.matrix?.id ?? null;
     const level = matrixId
@@ -724,22 +819,17 @@ export class SubmissionsService {
     return level.id;
   }
 
-
   /**
    * Wandelt einen von der KI vorgeschlagenen Stufen-Code in die zugehörige
    * MatrixLevel-ID um. "NOT_MET"/unbekannt ⇒ null (= nicht erfüllt).
    */
-  private coerceLevel(
-    value: unknown,
-    levels: { id: string; code: string }[],
-  ): string | null {
+  private coerceLevel(value: unknown, levels: { id: string; code: string }[]): string | null {
     if (typeof value !== 'string') return null;
     const upper = value.trim().toUpperCase();
     if (!upper || upper === 'NOT_MET') return null;
     const match = levels.find((l) => l.code.toUpperCase() === upper);
     return match ? match.id : null;
   }
-
 
   private coerceReasoning(value: unknown): AssessmentReasoning[] {
     if (!Array.isArray(value)) return [];

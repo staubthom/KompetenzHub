@@ -603,6 +603,12 @@ export const submissions = {
     return apiFetch<SubmissionListItem[]>(`/submissions${qs ? `?${qs}` : ''}`);
   },
   detail: (id: string) => apiFetch<SubmissionDetail>(`/submissions/${id}`),
+  /**
+   * Eingereichte Markdown-Datei als bereits serverseitig sanitisiertes HTML –
+   * `index` ist die Position in der Dateiliste aus `detail`.
+   */
+  markdown: (id: string, index: number) =>
+    apiFetch<MarkdownFileView>(`/submissions/${id}/files/${index}/markdown`),
   history: (id: string) => apiFetch<HistoryEntry[]>(`/submissions/${id}/history`),
   evaluate: (id: string, data: { points?: number; levelId?: string | null; feedback?: string }) =>
     apiFetch<unknown>(`/submissions/${id}/evaluation`, {
@@ -1152,6 +1158,15 @@ export interface ClassProgress {
   }[];
   fieldStats: { fieldId: string; gradedCount: number; percent: number }[];
   students: ProgressStudent[];
+}
+
+/** Gerenderte Markdown-Einreichung für die Ansicht im eigenen Fenster. */
+export interface MarkdownFileView {
+  name: string;
+  /** Serverseitig aus Markdown erzeugtes und sanitisiertes HTML. */
+  html: string;
+  /** Kurzlebige presigned URL, die die Originaldatei herunterlädt. */
+  downloadUrl: string;
 }
 
 export interface SubmissionDetail {

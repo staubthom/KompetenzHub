@@ -55,6 +55,7 @@ const CONTENT_TYPES: Record<string, string> = {
   svg: 'image/svg+xml',
   pdf: 'application/pdf',
   txt: 'text/plain',
+  md: 'text/markdown',
 };
 
 /**

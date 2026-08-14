@@ -14,6 +14,7 @@ import ExpertTalkChat from './ExpertTalkChat';
 import TrashIcon from './TrashIcon';
 import { useToast } from './ToastProvider';
 import { useI18n, localized, levelLabel } from '../lib/i18n';
+import { isMarkdownFile, openMarkdownViewer } from '../lib/markdown-view';
 
 interface PendingFile {
   key: string;
@@ -441,9 +442,20 @@ export default function EvidenceSubmitPanel({
                     {f.kind === 'screenshot' ? '🖼 ' : f.kind === 'screencast' ? '🎬 ' : '📄 '}
                     {f.name}
                   </span>
-                  <a className="btn sm" href={f.url} target="_blank" rel="noopener">
-                    {t('sub.view')}
-                  </a>
+                  {isMarkdownFile(f.name) && sub ? (
+                    <>
+                      <button className="btn sm" onClick={() => openMarkdownViewer(sub.id, i)}>
+                        👁 {t('md.view')}
+                      </button>
+                      <a className="btn sm" href={f.url} download={f.name}>
+                        ⬇ {t('md.download')}
+                      </a>
+                    </>
+                  ) : (
+                    <a className="btn sm" href={f.url} target="_blank" rel="noopener">
+                      {t('sub.view')}
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>

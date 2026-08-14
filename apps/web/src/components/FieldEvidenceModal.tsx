@@ -42,7 +42,7 @@ function emptyDraft(): Draft {
     allowPaste: false,
     allowExpertTalk: false,
     allowTeacherAttached: false,
-    allowedFileTypes: 'pdf, png, jpg, zip',
+    allowedFileTypes: 'pdf, png, jpg, zip, md',
     maxFileSizeMb: '10',
     maxPoints: '',
     attachmentKey: '',
@@ -510,7 +510,7 @@ export default function FieldEvidenceModal({
                     <input
                       value={draft.allowedFileTypes}
                       onChange={(e) => setDraft({ ...draft, allowedFileTypes: e.target.value })}
-                      placeholder="pdf, png, jpg, zip"
+                      placeholder="pdf, png, jpg, zip, md"
                     />
                   </label>
                   <label style={{ width: 140 }}>

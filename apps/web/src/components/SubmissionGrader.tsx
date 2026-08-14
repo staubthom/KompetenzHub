@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useToast } from './ToastProvider';
 import { useI18n, localized, levelLabel } from '../lib/i18n';
 import { submissions, type SubmissionDetail, type AiAssessment } from '../lib/api';
+import { isMarkdownFile, openMarkdownViewer } from '../lib/markdown-view';
 
 const STATUS_BADGE: Record<string, string> = {
   SUBMITTED: 'b-draft',
@@ -235,9 +236,22 @@ export default function SubmissionGrader({
                         {f.kind === 'screenshot' ? '🖼 ' : f.kind === 'screencast' ? '🎬 ' : '📄 '}
                         {f.name}
                       </span>
-                      <a className="btn sm" href={f.url} target="_blank" rel="noopener">
-                        ⬇ {t('sub.view')}
-                      </a>
+                      {/* Markdown wird direkt im eigenen Fenster gerendert – der
+                          Download bleibt zusätzlich möglich. */}
+                      {isMarkdownFile(f.name) ? (
+                        <>
+                          <button className="btn sm" onClick={() => openMarkdownViewer(id, i)}>
+                            👁 {t('md.view')}
+                          </button>
+                          <a className="btn sm" href={f.url} download={f.name}>
+                            ⬇ {t('md.download')}
+                          </a>
+                        </>
+                      ) : (
+                        <a className="btn sm" href={f.url} target="_blank" rel="noopener">
+                          ⬇ {t('sub.view')}
+                        </a>
+                      )}
                       {f.kind === 'screencast' && (
                         <video
                           src={f.url}

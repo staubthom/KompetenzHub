@@ -11,32 +11,35 @@ import sanitizeHtml from 'sanitize-html';
  * Video-Embed-Funktion nötig, werden aber per Host-Allowlist auf YouTube/Vimeo
  * begrenzt (ein beliebiges iframe wäre selbst ein XSS-/Clickjacking-Vektor).
  */
+/** Erlaubte Tags des Rich-Text-Subsets (Basis auch für das Markdown-Profil unten). */
+const RICH_TEXT_TAGS = [
+  'p',
+  'br',
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  's',
+  'ul',
+  'ol',
+  'li',
+  'a',
+  'img',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'blockquote',
+  'code',
+  'pre',
+  'span',
+  'div',
+  'iframe',
+];
+
 const OPTIONS: sanitizeHtml.IOptions = {
-  allowedTags: [
-    'p',
-    'br',
-    'b',
-    'strong',
-    'i',
-    'em',
-    'u',
-    's',
-    'ul',
-    'ol',
-    'li',
-    'a',
-    'img',
-    'h1',
-    'h2',
-    'h3',
-    'h4',
-    'blockquote',
-    'code',
-    'pre',
-    'span',
-    'div',
-    'iframe',
-  ],
+  allowedTags: RICH_TEXT_TAGS,
   allowedAttributes: {
     a: ['href', 'target', 'rel'],
     img: ['src', 'alt', 'width', 'height'],
@@ -61,4 +64,46 @@ const OPTIONS: sanitizeHtml.IOptions = {
 /** Bereinigt einen einzelnen HTML-String auf das sichere Rich-Text-Subset. */
 export function sanitizeRichText(html: string): string {
   return sanitizeHtml(html, OPTIONS);
+}
+
+/**
+ * Sanitisierung für aus Markdown erzeugtes HTML (Anzeige eingereichter .md-Dateien).
+ *
+ * Markdown kennt Konstrukte, die das Rich-Text-Subset oben nicht abdeckt (Tabellen,
+ * horizontale Linien, h5/h6, Durchstreichen, Task-Listen). Ohne diese Tags würden
+ * Tabellen beim Sanitisieren stillschweigend zu Textwüsten zerfallen. Umgekehrt sind
+ * iframes hier NICHT erlaubt: eine .md-Datei kommt von einer lernenden Person, ein
+ * eingebettetes iframe wäre ein unnötiger Clickjacking-Vektor. Rohes HTML in der
+ * Datei (Markdown erlaubt das) wird durch dieselbe Allowlist entschärft.
+ */
+const MARKDOWN_OPTIONS: sanitizeHtml.IOptions = {
+  ...OPTIONS,
+  allowedTags: [
+    ...RICH_TEXT_TAGS.filter((tag) => tag !== 'iframe'),
+    'h5',
+    'h6',
+    'hr',
+    'del',
+    'table',
+    'thead',
+    'tbody',
+    'tfoot',
+    'tr',
+    'th',
+    'td',
+    'input', // Task-Listen: <input type="checkbox" disabled>
+  ],
+  allowedAttributes: {
+    ...OPTIONS.allowedAttributes,
+    code: ['class'], // Sprachkennung aus ```-Blöcken (```ts → class="language-ts")
+    th: ['align'],
+    td: ['align'],
+    input: ['type', 'checked', 'disabled'],
+  },
+  allowedIframeHostnames: [],
+};
+
+/** Bereinigt aus Markdown erzeugtes HTML (Tabellen/Task-Listen erlaubt, iframes nicht). */
+export function sanitizeMarkdownHtml(html: string): string {
+  return sanitizeHtml(html, MARKDOWN_OPTIONS);
 }

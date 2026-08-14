@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useToast } from './ToastProvider';
 import { useI18n, levelLabel } from '../lib/i18n';
+import { isMarkdownFile, openMarkdownViewer } from '../lib/markdown-view';
 import TrashIcon from './TrashIcon';
 import {
   evidence,
@@ -198,8 +199,11 @@ export default function TeacherAttachGrader({
               className="hz-list"
               style={{ border: '1px solid var(--border)', borderRadius: 8, margin: 0 }}
             >
-              {files.map((f) => {
+              {files.map((f, i) => {
                 const viewUrl = f.previewUrl ?? f.url;
+                // Markdown nur bei bereits gespeicherten Dateien im Viewer anzeigen –
+                // frisch hochgeladene liegen noch an keiner Einreichung.
+                const mdIndex = existingSubmissionId && !f.previewUrl && isMarkdownFile(f.name);
                 return (
                   <li key={f.key} className="hz-item" style={{ alignItems: 'center', gap: 10 }}>
                     {isImage(f.name) && viewUrl ? (
@@ -222,9 +226,23 @@ export default function TeacherAttachGrader({
                       <span aria-hidden>📄</span>
                     )}
                     <span style={{ flex: 1, wordBreak: 'break-all' }}>{f.name}</span>
+                    {mdIndex && (
+                      <button
+                        className="btn sm"
+                        onClick={() => openMarkdownViewer(existingSubmissionId, i)}
+                      >
+                        👁 {t('md.view')}
+                      </button>
+                    )}
                     {viewUrl && (
-                      <a className="btn sm" href={viewUrl} target="_blank" rel="noopener">
-                        {t('sub.view')}
+                      <a
+                        className="btn sm"
+                        href={viewUrl}
+                        {...(mdIndex
+                          ? { download: f.name }
+                          : { target: '_blank', rel: 'noopener' })}
+                      >
+                        {mdIndex ? `⬇ ${t('md.download')}` : t('sub.view')}
                       </a>
                     )}
                     <button

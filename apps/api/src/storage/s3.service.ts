@@ -8,6 +8,7 @@ import {
   DeleteBucketPolicyCommand,
   ListObjectsV2Command,
   DeleteObjectCommand,
+  HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +19,17 @@ const PUBLIC_PREFIX = 'rte';
 
 /** Oberster Namespace für mandanten-scoped Objekte: t/<tenantId>/… */
 const TENANT_PREFIX = 't';
+
+/**
+ * `Content-Disposition: attachment` mit Dateinamen. Der Name landet in einem
+ * HTTP-Header: Anführungszeichen/Zeilenumbrüche werden entfernt (Header-Injection),
+ * und für Nicht-ASCII (Umlaute) wird zusätzlich `filename*` nach RFC 5987 gesetzt.
+ */
+function contentDisposition(fileName: string): string {
+  const clean = fileName.replace(/[\r\n"\\]/g, '_').trim() || 'datei';
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+}
 
 /**
  * S3-/MinIO-Anbindung für presigned Uploads/Downloads.
@@ -123,8 +135,16 @@ export class S3Service implements OnModuleInit {
    * neutralen Content-Type – der Browser lädt die Datei herunter statt sie
    * auszuführen/darzustellen. Dies ist der zentrale Ausgabepunkt (auch
    * presignHtmlForRead nutzt ihn), greift also überall.
+   *
+   * Mit `attachmentName` wird der Download erzwungen und die Datei unter diesem
+   * Namen gespeichert – nötig für Formate, die der Browser sonst im Tab anzeigt
+   * (z. B. .md/.txt), wenn ausdrücklich ein Download gewünscht ist.
    */
-  async presignDownload(key: string, expiresIn = 900): Promise<string> {
+  async presignDownload(
+    key: string,
+    expiresIn = 900,
+    opts: { attachmentName?: string } = {},
+  ): Promise<string> {
     const isSvg = /\.svg$/i.test(key);
     const cmd = new GetObjectCommand({
       Bucket: this.bucket,
@@ -134,7 +154,9 @@ export class S3Service implements OnModuleInit {
             ResponseContentDisposition: 'attachment',
             ResponseContentType: 'application/octet-stream',
           }
-        : {}),
+        : opts.attachmentName
+          ? { ResponseContentDisposition: contentDisposition(opts.attachmentName) }
+          : {}),
     });
     return getSignedUrl(this.client, cmd, { expiresIn });
   }
@@ -231,6 +253,20 @@ export class S3Service implements OnModuleInit {
       out = out.replace(re, (_m, key: string) => `${this.bucketBaseUrl}${key}`);
     }
     return out;
+  }
+
+  /**
+   * Grösse eines Objekts in Bytes, ohne es zu laden (`null`, wenn nicht vorhanden).
+   * Damit lässt sich vor dem Herunterladen prüfen, ob eine Datei zu gross ist, statt
+   * sie erst komplett in den Speicher zu ziehen.
+   */
+  async objectSize(key: string): Promise<number | null> {
+    try {
+      const out = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return out.ContentLength ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** Lädt ein Objekt vollständig als Buffer (für Export/Archivierung). */

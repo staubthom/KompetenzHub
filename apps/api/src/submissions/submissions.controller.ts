@@ -30,6 +30,26 @@ export class SubmissionsController {
     return this.submissions.detail(id, user.tenantId, user.userId, user.roles);
   }
 
+  /**
+   * Eingereichte Markdown-Datei als sicheres HTML ansehen (FA-50). `index` bezieht
+   * sich auf die Dateiliste aus `GET /submissions/:id`.
+   */
+  @Get(':id/files/:index/markdown')
+  @Roles(Role.TEACHER, Role.ADMIN, Role.LEARNER)
+  fileMarkdown(
+    @Param('id') id: string,
+    @Param('index') index: string,
+    @CurrentUser() user: RequestContext,
+  ) {
+    return this.submissions.fileMarkdown(
+      id,
+      Number.parseInt(index, 10),
+      user.tenantId,
+      user.userId,
+      user.roles,
+    );
+  }
+
   @Get(':id/history')
   @Roles(Role.TEACHER, Role.ADMIN, Role.LEARNER)
   history(@Param('id') id: string, @CurrentUser() user: RequestContext) {
