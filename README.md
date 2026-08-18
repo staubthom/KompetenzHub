@@ -256,7 +256,7 @@ Unter **KI-Einstellungen** hinterlegen Sie Ihre eigene KI-Anbindung (Provider/En
 
 ## 7. Handbuch für Lernende 👨‍🎓
 
-Navigation: **Meine Matrix**, **Lernpfad**, **Meine Nachweise**, **Modul mit KI üben**, **Einstellungen**.
+Navigation: **Meine Matrix**, **Lernpfad**, **Termine**, **Meine Nachweise**, **Modul mit KI üben**, **Einstellungen**.
 
 ### 7.1 Einem Modulanlass beitreten
 
@@ -293,7 +293,15 @@ Hat die Lehrperson einen Lernpfad aktiviert, zeigt **Lernpfad** die empfohlene R
 >
 > ![Screenshot: Lernpfad-Zeitachse](docs/Images/Pasted%20image%2020260623122447.png)
 
-### 7.5 Modul mit KI üben 🤖
+### 7.5 Termine 📅
+
+Die Seite **Termine** zeigt alle Abgaben **nach Fälligkeit** – über alle Modulanlässe hinweg, denen Sie beigetreten sind. Der Lernpfad beantwortet die Frage „Was kommt als Nächstes?", die Terminliste die Frage „Was ist als Nächstes fällig?".
+
+Die offenen Abgaben sind in Zeitfenster gruppiert: **Überfällig**, **Diese Woche**, **Nächste Woche**, **Später** und **Ohne Termin**. Jede Zeile nennt Abgabedatum, Kompetenzcode, Modul, Punkte und in Klartext die verbleibende Zeit („morgen fällig", „in 3 Tagen", „11 Tage überfällig"). Ein Klick öffnet denselben Einreichungs-Dialog wie in Matrix und Lernpfad; bereits eingereichte und bewertete Nachweise stehen darunter unter **Erledigt**.
+
+Die drei Kennzahlen zuoberst zeigen die Zahl der überfälligen Abgaben, die Zahl der noch diese Woche fälligen Abgaben und die noch offenen Punkte.
+
+### 7.6 Modul mit KI üben 🤖
 
 Unter **Modul mit KI üben** führt die KI ein **Fachgespräch** und prüft verschiedene Themen ab. Als Kontext dienen alle Kompetenzen der Matrix. Die KI gibt **Lernhinweise** und **Rückmeldung zur Qualität** Ihrer Antworten. Das Üben ist unverbindlich und fliesst nicht in die Bewertung ein.
 
@@ -301,7 +309,7 @@ Unter **Modul mit KI üben** führt die KI ein **Fachgespräch** und prüft vers
 >
 > ![Screenshot: KI-Übungs-Chat](docs/Images/Pasted%20image%2020260623122740.png)
 
-### 7.6 Einstellungen (Lernende)
+### 7.7 Einstellungen (Lernende)
 
 Unter **Einstellungen** können Sie Sprache/Anzeige festlegen und – falls gewünscht – **eine eigene KI konfigurieren**. Ist eine eigene KI hinterlegt, wird diese verwendet; andernfalls die von der Lehrperson freigegebene.
 

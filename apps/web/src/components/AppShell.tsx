@@ -98,6 +98,7 @@ const ADMIN_NAV: NavItem[] = [
 const STUDENT_NAV: NavItem[] = [
   { id: 'matrix', icon: '▦', labelKey: 'nav.matrix', href: '/lernende' },
   { id: 'lernpfad', icon: '➔', labelKey: 'nav.lernpfad', href: '/lernende/lernpfad' },
+  { id: 'termine', icon: '📅', labelKey: 'nav.termine', href: '/lernende/termine' },
   { id: 'nachweise', icon: '📄', labelKey: 'nav.nachweise', href: '/lernende/nachweise' },
   { id: 'fachgespraech', icon: '💬', labelKey: 'nav.modulUeben', href: '/lernende/fachgespraech' },
   {

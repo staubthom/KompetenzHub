@@ -2651,3 +2651,178 @@ button.hm-cell {
 .md-content th {
   background: var(--surface-2);
 }
+
+/* ===== Terminansicht (Abgaben nach Fälligkeit, modulübergreifend) ===== */
+/* Zähler überfälliger Abgaben im Ansichtsumschalter. */
+.due-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--st-rejected);
+  color: #fff;
+}
+
+/* Zeitfenster-Gruppe (Überfällig / Diese Woche / …) */
+.due-grp {
+  border-bottom: 1px solid var(--border);
+}
+.due-grp:last-child {
+  border-bottom: 0;
+}
+.due-grp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.due-grp-head .n {
+  margin-left: auto;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.due-grp-overdue .due-grp-head {
+  background: var(--st-rejected-bg);
+  color: var(--st-rejected-fg);
+}
+.due-grp-this_week .due-grp-head {
+  background: var(--st-submitted-bg);
+  color: var(--st-submitted-fg);
+}
+
+/* Eine Abgabe-Zeile: Datumskachel · Titel/Eckdaten · Status und Aktion */
+.due-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 58px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.due-grp .due-row:first-of-type {
+  border-top: 0;
+}
+.panel > .due-row:first-of-type {
+  border-top: 0;
+}
+.due-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: transparent;
+}
+.due-row.is-overdue::before {
+  background: var(--st-rejected);
+}
+.due-row.is-soon::before {
+  background: var(--st-submitted);
+}
+.due-row.is-done::before {
+  background: var(--st-graded);
+}
+
+.due-daybox {
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 5px 0 6px;
+  line-height: 1.15;
+}
+.due-daybox .d {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.due-daybox .m {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-muted);
+}
+.due-daybox-none {
+  background: transparent;
+  color: var(--fg-muted);
+}
+.due-row.is-overdue .due-daybox {
+  background: var(--st-rejected-bg);
+  border-color: var(--st-rejected);
+  color: var(--st-rejected-fg);
+}
+.due-row.is-overdue .due-daybox .m {
+  color: var(--st-rejected-fg);
+}
+.due-row.is-soon .due-daybox {
+  background: var(--st-submitted-bg);
+  border-color: var(--st-submitted);
+  color: var(--st-submitted-fg);
+}
+.due-row.is-soon .due-daybox .m {
+  color: var(--st-submitted-fg);
+}
+
+.due-main .ti {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.due-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.due-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.due-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.due-rest {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.due-row.is-overdue .due-rest {
+  color: var(--st-rejected-fg);
+}
+.due-row.is-soon .due-rest {
+  color: var(--st-submitted-fg);
+}
+
+@media (max-width: 640px) {
+  .due-row {
+    grid-template-columns: 50px 1fr;
+  }
+  .due-right {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+}

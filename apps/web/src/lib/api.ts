@@ -1056,6 +1056,8 @@ export interface Evidence {
 export interface LastSubmission {
   id: string;
   status: string;
+  /** Zeitpunkt der Einreichung (null, solange nichts abgegeben wurde). */
+  submittedAt: string | null;
   points: string | null;
   achievedLevelId: string | null;
   /** Erreichte Gütestufe inkl. frei gewählter Beschriftung (null = nicht erfüllt). */
@@ -1075,6 +1077,10 @@ export interface StudentEvidence {
   config: EvidenceConfig;
   attachmentUrl: string | null;
   lastSubmission: LastSubmission | null;
+  /** Nur in der Liste (`studentList`): Modul des Nachweises – die Liste ist modulübergreifend. */
+  module?: { id: string; number: string; title: Record<string, string> };
+  /** Nur in der Liste (`studentList`): Codes der verknüpften Kompetenzfelder, z. B. "A1L2". */
+  fieldCodes?: string[];
 }
 
 // ── Submissions / Bewertung ─────────────────────────────────────────

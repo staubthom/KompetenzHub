@@ -124,6 +124,9 @@ export default function LernpfadPage() {
           <button aria-pressed="true" className="btn primary">
             {t('path.viewPath')}
           </button>
+          <Link className="btn" href="/lernende/termine">
+            {t('path.viewDue')}
+          </Link>
         </div>
       </div>
 

@@ -280,7 +280,10 @@ export class EvidenceService {
         },
       },
       include: {
-        fields: true,
+        // Kompetenzcode je Nachweis – die Terminansicht zeigt ihn in der Zeile.
+        fields: { include: { field: { select: { id: true, code: true } } } },
+        // Die Liste ist modulübergreifend, deshalb gehört das Modul dazu.
+        module: { select: { id: true, number: true, title: true } },
         submissions: {
           where: { enrollment: { userId } },
           orderBy: { createdAt: 'desc' },
@@ -293,7 +296,11 @@ export class EvidenceService {
     });
     const views = evidences
       .filter((e) => !e.availableFrom || e.availableFrom <= now)
-      .map((e) => this.toStudentView(e, now));
+      .map((e) => ({
+        ...this.toStudentView(e, now),
+        module: { id: e.module.id, number: e.module.number, title: e.module.title },
+        fieldCodes: e.fields.map((f) => f.field.code).sort(),
+      }));
     await Promise.all(views.map((v) => this.attachDownloadUrl(v)));
     return views;
   }
@@ -803,6 +810,7 @@ export class EvidenceService {
       submissions?: {
         id: string;
         status: SubmissionStatus;
+        submittedAt: Date | null;
         evaluation?: {
           points: unknown;
           achievedLevelId: string | null;
@@ -831,6 +839,7 @@ export class EvidenceService {
         ? {
             id: sub.id,
             status: sub.status,
+            submittedAt: sub.submittedAt,
             points: sub.evaluation?.points ?? null,
             achievedLevelId: sub.evaluation?.achievedLevelId ?? null,
             // Beschriftung der Stufe für die Anzeige (frei definiert, i18n).

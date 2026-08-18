@@ -32,7 +32,7 @@ const SESSIONS = [
     role: 'LEARNER',
     email: 'a11y-learner@demo.ch',
     label: 'Lernende',
-    screens: ['/lernende', '/lernende/nachweise', '/lernende/einstellungen'],
+    screens: ['/lernende', '/lernende/termine', '/lernende/nachweise', '/lernende/einstellungen'],
   },
   {
     role: 'TEACHER',
