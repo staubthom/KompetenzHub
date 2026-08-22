@@ -73,11 +73,15 @@ export class DashboardService {
       : [];
 
     // Map: fieldId → evidenceIds
+    // Felder ohne verknüpften Nachweis bleiben bewusst aussen vor: dort kann nichts
+    // eingereicht werden, deshalb gehören sie weder als Spalte in die Heatmap noch
+    // in den Nenner des Fortschritts.
     const fieldEvidence = new Map<string, string[]>();
     const allEvidenceIds: string[] = [];
     for (const b of bandsRaw) {
       for (const f of b.fields) {
         const ids = f.evidences.map((e) => e.evidenceId);
+        if (ids.length === 0) continue;
         fieldEvidence.set(f.id, ids);
         allEvidenceIds.push(...ids);
       }
@@ -172,7 +176,7 @@ export class DashboardService {
               (maxPoints ?? 0) + (s.evidence.maxPoints ? Number(s.evidence.maxPoints) : 0);
           }
         }
-        // Felder ohne Nachweis bleiben OPEN/leer
+        // Ohne passende Einreichung bleibt die Zelle OPEN/leer
         cells[fieldId] = { status: best, points, maxPoints, submissionId };
         if (best === 'GRADED') gradedFields += 1;
         if (best === 'SUBMITTED') openCount += 1;
@@ -235,17 +239,23 @@ export class DashboardService {
       maxPoints: moduleMaxPoints,
       evidences,
       levels,
-      bands: bandsRaw.map((b) => ({
-        id: b.id,
-        code: b.code,
-        description: b.description,
-        fields: b.fields.map((f) => ({
-          id: f.id,
-          code: f.code,
-          levelId: f.levelId,
-          evidenceCount: (fieldEvidence.get(f.id) ?? []).length,
-        })),
-      })),
+      // Nur Bänder mit mindestens einem einreichbaren Feld – ein Band, dessen
+      // Felder alle ohne Nachweis sind, hätte in der Heatmap keine Spalte.
+      bands: bandsRaw
+        .map((b) => ({
+          id: b.id,
+          code: b.code,
+          description: b.description,
+          fields: b.fields
+            .filter((f) => fieldEvidence.has(f.id))
+            .map((f) => ({
+              id: f.id,
+              code: f.code,
+              levelId: f.levelId,
+              evidenceCount: (fieldEvidence.get(f.id) ?? []).length,
+            })),
+        }))
+        .filter((b) => b.fields.length > 0),
       fieldStats,
       students,
     };

@@ -110,7 +110,9 @@ check('GET /classes/:id/progress → 200', prog.status === 200);
 check('studentCount = 2', prog.body?.studentCount === 2);
 check('toGrade = 1', prog.body?.toGrade === 1);
 check('graded = 1', prog.body?.graded === 1);
-check('Bänder/Felder vorhanden', prog.body?.bands?.[0]?.fields?.length === 3);
+// Das Band hat 3 Gütestufen, aber nur die erste ist mit einem Nachweis verknüpft:
+// die beiden übrigen Felder sind nicht einreichbar und fallen aus der Heatmap.
+check('Nur Felder mit Nachweis', prog.body?.bands?.[0]?.fields?.length === 1);
 
 const rowS1 = prog.body?.students?.find((st) => st.displayName === 'dash-s1');
 const rowS2 = prog.body?.students?.find((st) => st.displayName === 'dash-s2');
@@ -119,8 +121,8 @@ check(
   rowS1?.cells?.[fieldId]?.status === 'GRADED' && Number(rowS1?.cells?.[fieldId]?.points) === 8,
 );
 check('Student2 Feld SUBMITTED', rowS2?.cells?.[fieldId]?.status === 'SUBMITTED');
-check('Student1 Fortschritt 33%', rowS1?.progress === 33);
-check('Ø Fortschritt = 17', prog.body?.avgProgress === 17);
+check('Student1 Fortschritt 100%', rowS1?.progress === 100);
+check('Ø Fortschritt = 50', prog.body?.avgProgress === 50);
 
 const fs = prog.body?.fieldStats?.find((f) => f.fieldId === fieldId);
 check('Erfüllungsgrad Feld = 50%', fs?.percent === 50);
