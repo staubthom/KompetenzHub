@@ -419,8 +419,12 @@ export class AdminService {
       this.prisma.auditLog.count({
         where: { tenantId, action: 'auth.login', createdAt: { gte: since30 } },
       }),
-      // Nur der Speicher dieser Schule (mandanten-präfixierte Keys: t/<tenantId>/…).
-      this.s3.totalSize(this.s3.tenantPrefix(tenantId)).catch(() => null),
+      // Nur der Speicher dieser Schule. Bewusst aus der Buchhaltung und nicht per
+      // Bucket-Scan: gleiche Quelle wie die Aufschlüsselung pro Lehrperson (sonst
+      // stehen auf derselben Seite zwei Zahlen, die nie zusammenpassen) und ohne
+      // vollständige ListObjects-Paginierung bei jedem Dashboard-Aufruf. Dass die
+      // Buchhaltung dem Bucket entspricht, stellt der StorageReconcileService sicher.
+      this.storageObjects.totalForTenant(tenantId).catch(() => null),
     ]);
     return {
       health: {

@@ -125,6 +125,14 @@ const de: Record<string, string> = {
   'storage.gcRun': 'Verwaiste Bilder aufräumen',
   'storage.gcRunning': 'Räumt auf…',
   'storage.gcDone': '{deleted} verwaiste Bild(er) entfernt ({freed} freigegeben).',
+  'storage.reconcileGrace':
+    '{kept} Buchung(en) wurden geschont, weil der zugehörige Upload noch laufen könnte; sie werden beim nächsten Lauf erneut geprüft.',
+  'storage.reconcileRun': 'Speicher abgleichen',
+  'storage.reconcileRunning': 'Gleicht ab…',
+  'storage.reconcileDone':
+    '{removed} Buchung(en) ohne Datei entfernt, {adopted} Datei(en) nachgetragen, {corrected} Grösse(n) korrigiert.',
+  'storage.reconcileDrift':
+    'Die Anzeige ({booked}) weicht vom tatsächlichen Inhalt des Objektspeichers ({bucket}) ab. „Speicher abgleichen" korrigiert die Buchhaltung – Dateien werden dabei nicht gelöscht.',
   // Toast-Meldungen (zentral; {platzhalter} werden über t(key, {…}) ersetzt)
   'toast.loadFailed': 'Laden fehlgeschlagen.',
   'toast.saveFailed': 'Speichern fehlgeschlagen.',
@@ -948,6 +956,14 @@ const fr: Record<string, string> = {
   'storage.gcRun': 'Nettoyer les images orphelines',
   'storage.gcRunning': 'Nettoyage…',
   'storage.gcDone': '{deleted} image(s) orpheline(s) supprimée(s) ({freed} libérés).',
+  'storage.reconcileGrace':
+    '{kept} écriture(s) ont été épargnées car le téléversement correspondant pourrait être en cours ; elles seront revérifiées au prochain passage.',
+  'storage.reconcileRun': 'Réconcilier le stockage',
+  'storage.reconcileRunning': 'Réconciliation…',
+  'storage.reconcileDone':
+    '{removed} écriture(s) sans fichier supprimée(s), {adopted} fichier(s) ajouté(s), {corrected} taille(s) corrigée(s).',
+  'storage.reconcileDrift':
+    'L’affichage ({booked}) diffère du contenu réel du stockage d’objets ({bucket}). « Réconcilier le stockage » corrige la comptabilité – aucun fichier n’est supprimé.',
   // Messages toast (centralisés ; {placeholder} remplacés via t(key, {…}))
   'toast.loadFailed': 'Échec du chargement.',
   'toast.saveFailed': 'Échec de l’enregistrement.',
@@ -1744,6 +1760,14 @@ const it: Record<string, string> = {
   'storage.gcRun': 'Pulisci immagini orfane',
   'storage.gcRunning': 'Pulizia…',
   'storage.gcDone': '{deleted} immagine/i orfana/e rimossa/e ({freed} liberati).',
+  'storage.reconcileGrace':
+    '{kept} registrazione/i sono state risparmiate perché il caricamento corrispondente potrebbe essere in corso; verranno ricontrollate al prossimo passaggio.',
+  'storage.reconcileRun': 'Riconcilia lo spazio',
+  'storage.reconcileRunning': 'Riconciliazione…',
+  'storage.reconcileDone':
+    '{removed} registrazione/i senza file rimossa/e, {adopted} file aggiunto/i, {corrected} dimensione/i corretta/e.',
+  'storage.reconcileDrift':
+    'Il valore visualizzato ({booked}) differisce dal contenuto effettivo dell’archivio oggetti ({bucket}). «Riconcilia lo spazio» corregge la contabilità – nessun file viene eliminato.',
   // Messaggi toast (centralizzati; {placeholder} sostituiti con t(key, {…}))
   'toast.loadFailed': 'Caricamento non riuscito.',
   'toast.saveFailed': 'Salvataggio non riuscito.',
@@ -2538,6 +2562,14 @@ const en: Record<string, string> = {
   'storage.gcRun': 'Clean up orphaned images',
   'storage.gcRunning': 'Cleaning up…',
   'storage.gcDone': '{deleted} orphaned image(s) removed ({freed} freed).',
+  'storage.reconcileGrace':
+    '{kept} booking(s) were spared because the matching upload may still be in progress; they will be re-checked on the next run.',
+  'storage.reconcileRun': 'Reconcile storage',
+  'storage.reconcileRunning': 'Reconciling…',
+  'storage.reconcileDone':
+    '{removed} booking(s) without a file removed, {adopted} file(s) added, {corrected} size(s) corrected.',
+  'storage.reconcileDrift':
+    'The reported usage ({booked}) differs from the actual content of the object store ({bucket}). “Reconcile storage” fixes the bookkeeping – no files are deleted.',
   // Toast messages (central; {placeholder} replaced via t(key, {…}))
   'toast.loadFailed': 'Loading failed.',
   'toast.saveFailed': 'Saving failed.',

@@ -13,6 +13,7 @@ import { CurrentUser, Roles } from '../auth/decorators';
 import type { RequestContext } from '../common/request-context';
 import { StorageObjectsService } from './storage-objects.service';
 import { StorageGcService } from './storage-gc.service';
+import { StorageReconcileService } from './storage-reconcile.service';
 
 /**
  * Speicherverbrauch-Auskunft (tenant-scoped):
@@ -24,6 +25,7 @@ export class StorageController {
   constructor(
     private readonly storage: StorageObjectsService,
     private readonly gcService: StorageGcService,
+    private readonly reconcile: StorageReconcileService,
   ) {}
 
   /** Eigener Speicherverbrauch der aktuellen Lehrperson/Person inkl. Quota. */
@@ -64,6 +66,29 @@ export class StorageController {
     }
     await this.storage.setTeacherQuota(user.tenantId, userId, q ?? null);
     return { ok: true };
+  }
+
+  /**
+   * Abweichung zwischen Objektspeicher und Buchhaltung anzeigen, ohne etwas zu
+   * ändern (nur Schuladmin). Zeigt, wie viel im Bucket liegt, was die Anzeige
+   * ausweist und woher die Differenz kommt.
+   */
+  @Get('reconcile')
+  @Roles(Role.ADMIN)
+  reconcileReport(@CurrentUser() user: RequestContext) {
+    return this.reconcile.runForTenant(user.tenantId, { dryRun: true });
+  }
+
+  /**
+   * Buchhaltung gegen den Objektspeicher korrigieren (nur Schuladmin). Löscht
+   * keine Dateien – nur Buchungen ohne Objekt, falsche Grössen und fehlende
+   * Einträge werden bereinigt.
+   */
+  @Post('reconcile')
+  @HttpCode(200)
+  @Roles(Role.ADMIN)
+  runReconcile(@CurrentUser() user: RequestContext) {
+    return this.reconcile.runForTenant(user.tenantId);
   }
 
   /** Verwaiste Rich-Text-Bilder der eigenen Schule aufräumen (nur Schuladmin). */

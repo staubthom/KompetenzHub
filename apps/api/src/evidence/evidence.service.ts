@@ -15,7 +15,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { S3Service } from '../storage/s3.service';
-import { StorageObjectsService } from '../storage/storage-objects.service';
+import { STATUS_PENDING, StorageObjectsService } from '../storage/storage-objects.service';
 import { SubmissionsService } from '../submissions/submissions.service';
 import {
   RUBRIC_EXTENSIONS,
@@ -415,6 +415,9 @@ export class EvidenceService {
       kind: 'submission',
       classId: enrollment.classId,
       uploaderId: userId,
+      // Noch unbestätigt: das Objekt entsteht erst durch den PUT des Clients.
+      // Bestätigt wird beim Einreichen (assertUploadedBy → confirmUploaded).
+      status: STATUS_PENDING,
     });
     return { uploadUrl: url, key };
   }

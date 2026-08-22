@@ -547,6 +547,31 @@ Der Endpunkt `GET /api/v1/health` liefert den Zustand der abhängigen Dienste:
 
 Eignet sich für Monitoring/Uptime-Checks. `status: "degraded"` signalisiert, dass mindestens ein Dienst nicht erreichbar ist.
 
+> **Hinweis zum Punkt „Speicher"** im Dashboard _Betrieb & Gesundheit_: Er zeigt **nicht** den freien Plattenplatz, sondern ob der Objektspeicher erreichbar ist – ein TCP-Verbindungstest auf Host und Port aus `S3_ENDPOINT`. Enthält `S3_ENDPOINT` keinen expliziten Port, wird **9000** angenommen (nicht 443). Hinter einem Reverse Proxy auf 443 muss der Port daher mit angegeben werden, sonst meldet der Check `down`, obwohl der Speicher einwandfrei läuft.
+
+### 10.6.1 Speicher-Buchhaltung und Abgleich
+
+Der Speicherverbrauch pro Schule und Lehrperson wird nicht bei jeder Anzeige aus dem Bucket berechnet, sondern in der Tabelle `StorageObject` mitgeführt (Buchhaltung). Wahrheit bleibt der Objektspeicher – die Buchhaltung ist nur ein Cache für schnelle Aggregate.
+
+Weil eine Buchung schon beim Ausstellen der presigned Upload-URL entsteht (sie bindet den Objekt-Key an die hochladende Person), trägt sie zunächst den Status `pending` und zählt **nicht** in den ausgewiesenen Verbrauch. Bestätigt wird sie, sobald das Objekt im Bucket nachweislich existiert – beim Referenzieren (Einreichung/Anhang) oder spätestens durch den nächtlichen Abgleich. Damit blähen abgebrochene Uploads die Anzeige nicht mehr auf.
+
+Der Abgleich (`StorageReconcileService`, täglich 3:30 Uhr) stellt die Buchhaltung wieder deckungsgleich zum Bucket her. Die 24-Stunden-Frist gilt nur für **angekündigte** Uploads, die noch eintreffen könnten – eine bestätigte Buchung war nachweislich einmal im Bucket und ist sofort hinfällig, wenn die Datei fehlt:
+
+| Befund                                           | Reaktion                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------- |
+| Bestätigte Buchung ohne Objekt                   | Buchung entfernen                                           |
+| Angekündigte Buchung ohne Objekt, älter als 24 h | Buchung entfernen                                           |
+| Objekt ohne Buchung                              | Buchung nachtragen, Zuordnung soweit möglich rekonstruieren |
+| Grösse weicht ab / Status offen                  | Grösse aus dem Bucket übernehmen, bestätigen                |
+
+Er **löscht nie eine Datei** – das tut nur der GC für verwaiste Rich-Text-Bilder (Kapitel 9). Schuladmins finden beides unter _Betrieb & Gesundheit_:
+
+| Endpunkt                         | Zweck                                                      |
+| -------------------------------- | ---------------------------------------------------------- |
+| `GET /api/v1/storage/reconcile`  | Abweichung anzeigen, ohne etwas zu ändern                  |
+| `POST /api/v1/storage/reconcile` | Buchhaltung korrigieren                                    |
+| `GET /api/v1/storage/school`     | Gesamtverbrauch, Schulquota, Aufschlüsselung je Lehrperson |
+
 ### 10.7 Erste Schuladmin einrichten
 
 Damit überhaupt jemand das Admin-Dashboard öffnen kann, wird die **erste** Schuladmin über eine Umgebungsvariable festgelegt:
@@ -764,7 +789,10 @@ Das Konto wurde gesperrt. Die Schuladmin kann es unter **Personen** wieder entsp
 Prüfen Sie, ob der Objektspeicher (MinIO) läuft und `S3_ENDPOINT` für Browser erreichbar ist. Health-Check beachten.
 
 **Health zeigt `degraded`.**
-Mindestens einer der Dienste DB/Redis/S3 ist nicht erreichbar – Container-Status mit `docker compose ps` prüfen.
+Mindestens einer der Dienste DB/Redis/S3 ist nicht erreichbar – Container-Status mit `docker compose ps` prüfen. Beim Punkt „Speicher" zuerst den geprüften Port kontrollieren: ohne expliziten Port in `S3_ENDPOINT` testet der Check Port 9000 (Kapitel 10.6).
+
+**Der angezeigte Speicherverbrauch passt nicht zum Bucket-Inhalt.**
+Buchhaltung und Objektspeicher sind auseinandergelaufen – typisch nach einem Restore, einem Umzug oder manuellem Aufräumen im Objektspeicher. Unter _Betrieb & Gesundheit_ zeigt ein Hinweis die Abweichung; **Speicher abgleichen** korrigiert die Buchhaltung, ohne Dateien zu löschen (Kapitel 10.6.1).
 
 **Migrationsfehler beim Start.**
 `npm run prisma:migrate` ausführen; sicherstellen, dass `DATABASE_URL` korrekt ist und PostgreSQL läuft.

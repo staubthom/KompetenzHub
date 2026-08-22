@@ -141,13 +141,18 @@ model StorageObject {
   key        String   @unique // S3-Objekt-Key (t/<tenantId>/…)
   sizeBytes  Int
   kind       String // 'submission' | 'attachment' | 'rte'
+  // Lebenszyklus: 'pending' = presigned URL ausgegeben, Objekt (noch) nicht im
+  // Bucket; 'confirmed' = Existenz und Grösse gegen den Bucket verifiziert.
+  // Nur bestätigte Buchungen zählen in den ausgewiesenen Speicherverbrauch –
+  // sonst blähen abgebrochene Uploads die Anzeige dauerhaft auf.
+  status     String   @default("confirmed")
   classId    String? // bei Einreichungen: Klasse → Zuordnung zur verantwortlichen Lehrperson
   uploaderId String? // hochladende Person
   createdAt  DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@index([tenantId])
+  @@index([tenantId, status])
   @@index([classId])
   @@index([uploaderId])
 }

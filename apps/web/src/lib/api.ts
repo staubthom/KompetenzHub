@@ -1518,6 +1518,20 @@ export interface GcResult {
   freedBytes: number;
 }
 
+/** Abgleich Buchhaltung ↔ Objektspeicher (siehe StorageReconcileService). */
+export interface ReconcileReport {
+  tenantId: string;
+  dryRun: boolean;
+  bucketBytes: number;
+  bucketObjects: number;
+  bookedBytesBefore: number;
+  bookedBytesAfter: number;
+  phantomsRemoved: { count: number; bytes: number };
+  orphansAdopted: { count: number; bytes: number };
+  corrected: { count: number; deltaBytes: number };
+  keptInGrace: number;
+}
+
 // Speicherverbrauch (tenant-scoped): eigener (Lehrperson) + Schul-Übersicht (Admin)
 export const storage = {
   myUsage: () => apiFetch<{ bytes: number; quotaBytes: number | null }>('/storage/my-usage'),
@@ -1528,4 +1542,8 @@ export const storage = {
       body: JSON.stringify({ quotaBytes }),
     }),
   gc: () => apiFetch<GcResult>('/storage/gc', { method: 'POST' }),
+  /** Abweichung nur anzeigen (ändert nichts). */
+  reconcileReport: () => apiFetch<ReconcileReport>('/storage/reconcile'),
+  /** Buchhaltung gegen den Objektspeicher korrigieren. */
+  reconcile: () => apiFetch<ReconcileReport>('/storage/reconcile', { method: 'POST' }),
 };

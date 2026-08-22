@@ -44,6 +44,7 @@ next-env.d.ts
 # ===== Env / Secrets =====
 .env
 .env.local
+.env.back
 .env.*.local
 !.env.example
 

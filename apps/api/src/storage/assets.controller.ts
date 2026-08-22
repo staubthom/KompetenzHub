@@ -3,7 +3,7 @@ import { Role } from '@prisma/client';
 import { CurrentUser, Roles } from '../auth/decorators';
 import type { RequestContext } from '../common/request-context';
 import { S3Service } from './s3.service';
-import { StorageObjectsService } from './storage-objects.service';
+import { STATUS_PENDING, StorageObjectsService } from './storage-objects.service';
 
 const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
 const MAX_IMAGE_MB = 8;
@@ -50,6 +50,9 @@ export class AssetsController {
       sizeBytes: dto?.sizeBytes ?? 0,
       kind: 'rte',
       uploaderId: user.userId,
+      // Objekt entsteht erst durch den PUT des Clients – bis zur Bestätigung
+      // belastet die Buchung nur die Quota, nicht die Verbrauchsanzeige.
+      status: STATUS_PENDING,
     });
     // canonicalUrl: stabile Form für die Speicherung (wird beim Lesen presigned).
     // viewUrl: kurzlebige presigned URL für die sofortige Vorschau im Editor.
@@ -88,6 +91,7 @@ export class AssetsController {
       sizeBytes: dto?.sizeBytes ?? 0,
       kind: 'attachment',
       uploaderId: user.userId,
+      status: STATUS_PENDING,
     });
     return { uploadUrl, key };
   }

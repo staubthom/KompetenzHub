@@ -11,6 +11,7 @@ import {
   exportBackupZip,
   storage,
   type AdminOps,
+  type ReconcileReport,
   type TenantStorage,
 } from '../../../lib/api';
 
@@ -66,6 +67,8 @@ export default function AdminOpsPage() {
   const [savingQuota, setSavingQuota] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [gcRunning, setGcRunning] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
+  const [reconcile, setReconcile] = useState<ReconcileReport | null>(null);
 
   // Store übernehmen und die Quota-Eingabefelder (GB) daraus vorbelegen.
   function applyStore(s: TenantStorage) {
@@ -116,7 +119,36 @@ export default function AdminOpsPage() {
       .school()
       .then(applyStore)
       .catch(() => {});
+    // Abgleich-Bericht (nur lesend): macht eine Abweichung zwischen Buchhaltung
+    // und Objektspeicher sichtbar, bevor jemand korrigiert.
+    void storage
+      .reconcileReport()
+      .then(setReconcile)
+      .catch(() => {});
   }, [router, toast, t]);
+
+  async function runReconcile() {
+    setReconciling(true);
+    try {
+      const r = await storage.reconcile();
+      setReconcile(r);
+      toast.success(
+        t('storage.reconcileDone', {
+          removed: r.phantomsRemoved.count,
+          adopted: r.orphansAdopted.count,
+          corrected: r.corrected.count,
+        }),
+      );
+      const [s, o] = await Promise.all([storage.school(), admin.ops()]);
+      applyStore(s);
+      setOps(o);
+    } catch (err: unknown) {
+      const e2 = err as { body?: { title?: string }; message?: string };
+      toast.error(e2.body?.title ?? e2.message ?? t('common.actionFailed'));
+    } finally {
+      setReconciling(false);
+    }
+  }
 
   async function runGc() {
     setGcRunning(true);
@@ -257,9 +289,30 @@ export default function AdminOpsPage() {
                 <button className="btn sm" disabled={gcRunning} onClick={() => void runGc()}>
                   {gcRunning ? t('storage.gcRunning') : t('storage.gcRun')}
                 </button>
+                <button
+                  className="btn sm"
+                  disabled={reconciling}
+                  onClick={() => void runReconcile()}
+                >
+                  {reconciling ? t('storage.reconcileRunning') : t('storage.reconcileRun')}
+                </button>
               </span>
             </div>
             <div className="panel-body">
+              {/* Massgeblich ist der Stand NACH dem Abgleich: bookedBytesBefore ist
+                  definitionsgemäss der Wert davor und ändert sich nie – daran gemessen
+                  bliebe die Warnung auch nach einer erfolgreichen Korrektur stehen. */}
+              {reconcile && reconcile.bookedBytesAfter !== reconcile.bucketBytes && (
+                <p className="kh-muted" style={{ marginTop: 0, color: '#b45309' }} role="status">
+                  {t('storage.reconcileDrift', {
+                    booked: formatBytes(reconcile.bookedBytesAfter),
+                    bucket: formatBytes(reconcile.bucketBytes),
+                  })}
+                  {reconcile.keptInGrace > 0 && (
+                    <> {t('storage.reconcileGrace', { kept: reconcile.keptInGrace })}</>
+                  )}
+                </p>
+              )}
               {!store ? (
                 <p className="kh-muted" style={{ marginTop: 0 }}>
                   {t('common.loading')}

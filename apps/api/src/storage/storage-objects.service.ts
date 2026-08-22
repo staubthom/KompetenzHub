@@ -5,20 +5,40 @@ import {
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { S3Service } from './s3.service';
 
 export type StorageObjectKind = 'submission' | 'attachment' | 'rte';
+
+/** Buchung angekündigt (presigned URL ausgegeben), Objekt noch nicht verifiziert. */
+export const STATUS_PENDING = 'pending';
+/** Existenz und Grösse des Objekts wurden gegen den Bucket bestätigt. */
+export const STATUS_CONFIRMED = 'confirmed';
+
+/**
+ * Karenzzeit für unbestätigte Buchungen. Innerhalb dieser Frist gilt ein
+ * angekündigter Upload als „unterwegs": er belastet die Quota (damit sich
+ * Grenzen nicht durch viele parallele Presigns umgehen lassen), erscheint aber
+ * nicht im ausgewiesenen Verbrauch. Danach räumt der Reconcile-Lauf ihn weg,
+ * falls im Bucket nie ein Objekt entstanden ist.
+ */
+export const PENDING_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Buchhaltung des Objektspeichers: persistiert Grösse und Zuordnung jedes
  * hochgeladenen S3-Objekts, damit der Speicherverbrauch pro Schule/Klasse/
  * Lehrperson ohne teures Scannen des Buckets aggregiert werden kann.
  *
- * Die Buchung erfolgt beim Erzeugen des Objekt-Keys (also wenn feststeht, dass
- * das Objekt in den Speicher geschrieben wird). Fehler beim Buchen dürfen einen
- * Upload nie scheitern lassen – sie werden nur geloggt.
+ * Die Buchung entsteht beim Erzeugen des Objekt-Keys – bei presigned Uploads
+ * also bevor das Objekt existiert. Sie ist dort zwingend, weil `assertUploadedBy`
+ * den Key an die hochladende Person bindet. Damit abgebrochene Uploads den
+ * Verbrauch nicht dauerhaft aufblähen, wird eine solche Buchung als `pending`
+ * angelegt und erst gezählt, wenn das Objekt im Bucket verifiziert ist
+ * (`confirmUploaded`, spätestens durch den Reconcile-Lauf).
+ *
+ * Fehler beim Buchen dürfen einen Upload nie scheitern lassen – sie werden nur
+ * geloggt.
  */
 @Injectable()
 export class StorageObjectsService {
@@ -29,7 +49,12 @@ export class StorageObjectsService {
     private readonly s3: S3Service,
   ) {}
 
-  /** Verbucht ein hochgeladenes Objekt (idempotent per Key). */
+  /**
+   * Verbucht ein Objekt (idempotent per Key). `status` steuert, ob die Buchung
+   * sofort zählt: serverseitige Uploads (Import/Archiv) schreiben das Objekt
+   * selbst und sind damit `confirmed`; presigned Uploads melden `pending`, weil
+   * der Client den Upload noch abbrechen kann.
+   */
   async record(input: {
     tenantId: string;
     key: string;
@@ -37,8 +62,10 @@ export class StorageObjectsService {
     kind: StorageObjectKind;
     classId?: string | null;
     uploaderId?: string | null;
+    status?: typeof STATUS_PENDING | typeof STATUS_CONFIRMED;
   }): Promise<void> {
     const size = Number.isFinite(input.sizeBytes) ? Math.max(0, Math.trunc(input.sizeBytes)) : 0;
+    const status = input.status ?? STATUS_CONFIRMED;
     try {
       await this.prisma.storageObject.upsert({
         where: { key: input.key },
@@ -47,14 +74,63 @@ export class StorageObjectsService {
           key: input.key,
           sizeBytes: size,
           kind: input.kind,
+          status,
           classId: input.classId ?? null,
           uploaderId: input.uploaderId ?? null,
         },
-        update: { sizeBytes: size },
+        update: { sizeBytes: size, status },
       });
     } catch (e) {
       this.logger.warn(`StorageObject konnte nicht verbucht werden (${input.key}): ${String(e)}`);
     }
+  }
+
+  /**
+   * Bestätigt Buchungen gegen den Bucket: prüft per HEAD, ob das Objekt
+   * tatsächlich existiert, übernimmt die **echte** Grösse (statt der vom Client
+   * angekündigten) und setzt den Status auf `confirmed`. Erst danach zählt die
+   * Buchung in den ausgewiesenen Verbrauch.
+   *
+   * Wird beim Referenzieren eines Keys aufgerufen (Einreichung/Anhang) – dem
+   * Moment, in dem der Upload nachweislich abgeschlossen ist. Best-effort: ein
+   * Fehler hier darf die Einreichung nie scheitern lassen; der nächtliche
+   * Reconcile-Lauf holt es nach.
+   */
+  async confirmUploaded(tenantId: string, keys: (string | null | undefined)[]): Promise<number> {
+    const unique = [...new Set(keys.filter((k): k is string => !!k))];
+    if (unique.length === 0) return 0;
+    let confirmed = 0;
+    try {
+      const pending = await this.prisma.storageObject.findMany({
+        where: { tenantId, key: { in: unique }, status: STATUS_PENDING },
+        select: { key: true },
+      });
+      for (const row of pending) {
+        const size = await this.s3.objectSize(row.key);
+        // Objekt (noch) nicht da: Buchung bleibt pending, der Reconcile-Lauf
+        // entfernt sie nach Ablauf der Karenzzeit.
+        if (size == null) continue;
+        await this.prisma.storageObject.update({
+          where: { key: row.key },
+          data: { status: STATUS_CONFIRMED, sizeBytes: Math.max(0, Math.trunc(size)) },
+        });
+        confirmed++;
+      }
+    } catch (e) {
+      this.logger.warn(`Buchungen konnten nicht bestätigt werden: ${String(e)}`);
+    }
+    return confirmed;
+  }
+
+  /**
+   * SQL-Bedingung für „zählt mit". Ohne `includeReserved` zählen nur bestätigte
+   * Buchungen (Anzeige = Bucket-Wahrheit); mit `includeReserved` zusätzlich die
+   * noch in der Karenzzeit laufenden Ankündigungen (Quota-Prüfung).
+   */
+  private countsAs(includeReserved: boolean): Prisma.Sql {
+    if (!includeReserved) return Prisma.sql`so."status" = ${STATUS_CONFIRMED}`;
+    const cutoff = new Date(Date.now() - PENDING_GRACE_MS);
+    return Prisma.sql`(so."status" = ${STATUS_CONFIRMED} OR so."createdAt" > ${cutoff})`;
   }
 
   /**
@@ -67,6 +143,9 @@ export class StorageObjectsService {
    * presigned Download-URL der Einreichung auslesen – ein mandantenübergreifender
    * Datei-Zugriff. Der Abgleich gegen `uploaderId` + `tenantId` (+ optional `kind`)
    * bindet jeden Key an die Person, die ihn selbst per presigned Upload angefordert hat.
+   *
+   * Nebeneffekt: Da der Key hier nachweislich referenziert wird, ist der Upload
+   * abgeschlossen – die Buchung wird gegen den Bucket bestätigt (`confirmUploaded`).
    */
   async assertUploadedBy(input: {
     tenantId: string;
@@ -89,6 +168,7 @@ export class StorageObjectsService {
     if (keys.some((k) => !ok.has(k))) {
       throw new ForbiddenException('Ungültiger Datei-Verweis in der Einreichung.');
     }
+    await this.confirmUploaded(input.tenantId, keys);
   }
 
   /** Entfernt die Buchung eines Objekts (nach Löschung im Objektspeicher). */
@@ -149,13 +229,22 @@ export class StorageObjectsService {
     return objects.length;
   }
 
-  /** Summe der Objektgrössen eines Mandanten in Bytes. */
-  async totalForTenant(tenantId: string): Promise<number> {
-    const agg = await this.prisma.storageObject.aggregate({
-      where: { tenantId },
-      _sum: { sizeBytes: true },
-    });
-    return agg._sum.sizeBytes ?? 0;
+  /**
+   * Summe der Objektgrössen eines Mandanten in Bytes. Standardmässig nur
+   * bestätigte Buchungen – der Wert entspricht damit dem Bucket-Inhalt.
+   * `includeReserved` zählt laufende Ankündigungen mit (nur für Quota-Prüfungen).
+   */
+  async totalForTenant(
+    tenantId: string,
+    opts: { includeReserved?: boolean } = {},
+  ): Promise<number> {
+    const rows = await this.prisma.$queryRaw<{ bytes: bigint }[]>`
+      SELECT COALESCE(SUM(so."sizeBytes"), 0)::bigint AS bytes
+      FROM "StorageObject" so
+      WHERE so."tenantId" = ${tenantId}
+        AND ${this.countsAs(opts.includeReserved === true)}
+    `;
+    return Number(rows[0]?.bytes ?? 0);
   }
 
   /**
@@ -172,6 +261,7 @@ export class StorageObjectsService {
         FROM "StorageObject" so
         LEFT JOIN "Class" c ON c."id" = so."classId"
         WHERE so."tenantId" = ${tenantId}
+          AND ${this.countsAs(false)}
       ) t
       WHERE t."teacherId" IS NOT NULL
       GROUP BY t."teacherId"
@@ -201,7 +291,9 @@ export class StorageObjectsService {
       select: { quotaBytes: true },
     });
     if (tenant?.quotaBytes != null) {
-      const total = await this.totalForTenant(input.tenantId);
+      // Laufende Ankündigungen mitzählen: sonst liesse sich die Grenze durch
+      // viele gleichzeitig angeforderte presigned URLs überschreiten.
+      const total = await this.totalForTenant(input.tenantId, { includeReserved: true });
       if (total + add > Number(tenant.quotaBytes)) {
         throw new PayloadTooLargeException(
           'Der Speicherplatz der Schule ist erschöpft. Bitte wenden Sie sich an Ihre Schuladministration.',
@@ -221,7 +313,9 @@ export class StorageObjectsService {
         select: { quotaBytes: true },
       });
       if (membership?.quotaBytes != null) {
-        const used = await this.usageForTeacher(input.tenantId, input.teacherId);
+        const used = await this.usageForTeacher(input.tenantId, input.teacherId, {
+          includeReserved: true,
+        });
         if (used + add > Number(membership.quotaBytes)) {
           throw new PayloadTooLargeException(
             'Ihr persönliches Speicherkontingent ist erschöpft. Löschen Sie nicht mehr benötigte Dateien oder wenden Sie sich an Ihre Schuladministration.',
@@ -260,13 +354,18 @@ export class StorageObjectsService {
   }
 
   /** Speicherverbrauch des Verantwortlichen für ein einzelnes Konto (Bytes). */
-  async usageForTeacher(tenantId: string, userId: string): Promise<number> {
+  async usageForTeacher(
+    tenantId: string,
+    userId: string,
+    opts: { includeReserved?: boolean } = {},
+  ): Promise<number> {
     const rows = await this.prisma.$queryRaw<{ bytes: bigint }[]>`
       SELECT COALESCE(SUM(so."sizeBytes"), 0)::bigint AS bytes
       FROM "StorageObject" so
       LEFT JOIN "Class" c ON c."id" = so."classId"
       WHERE so."tenantId" = ${tenantId}
         AND COALESCE(c."ownerId", so."uploaderId") = ${userId}
+        AND ${this.countsAs(opts.includeReserved === true)}
     `;
     return Number(rows[0]?.bytes ?? 0);
   }

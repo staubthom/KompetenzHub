@@ -24,13 +24,23 @@ export class ConnectivityService {
     });
   }
 
-  /** Hostname/Port aus einer URL (z. B. redis://host:6379, http://host:9000). */
+  /**
+   * Hostname/Port aus einer URL (z. B. redis://host:6379, http://host:9000).
+   *
+   * Reihenfolge: expliziter Port → Standardport des Protokolls → `fallbackPort`.
+   * Der Protokoll-Standard ist wichtig, sobald der Objektspeicher hinter einem
+   * Reverse Proxy liegt: `https://s3.example.ch` (ohne Port) muss auf 443
+   * geprüft werden. Ohne diesen Schritt landete der Test auf dem MinIO-Port 9000
+   * und meldete den Speicher als nicht erreichbar, obwohl er einwandfrei lief.
+   */
   private parseHostPort(rawUrl: string, fallbackPort: number): { host: string; port: number } {
     try {
       const url = new URL(rawUrl);
+      const protocolPort =
+        url.protocol === 'https:' ? 443 : url.protocol === 'http:' ? 80 : fallbackPort;
       return {
         host: url.hostname || 'localhost',
-        port: url.port ? Number(url.port) : fallbackPort,
+        port: url.port ? Number(url.port) : protocolPort,
       };
     } catch {
       return { host: 'localhost', port: fallbackPort };
