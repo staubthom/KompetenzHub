@@ -547,7 +547,20 @@ Der Endpunkt `GET /api/v1/health` liefert den Zustand der abhängigen Dienste:
 
 Eignet sich für Monitoring/Uptime-Checks. `status: "degraded"` signalisiert, dass mindestens ein Dienst nicht erreichbar ist.
 
-> **Hinweis zum Punkt „Speicher"** im Dashboard _Betrieb & Gesundheit_: Er zeigt **nicht** den freien Plattenplatz, sondern ob der Objektspeicher erreichbar ist – ein TCP-Verbindungstest auf Host und Port aus `S3_ENDPOINT`. Enthält `S3_ENDPOINT` keinen expliziten Port, wird **9000** angenommen (nicht 443). Hinter einem Reverse Proxy auf 443 muss der Port daher mit angegeben werden, sonst meldet der Check `down`, obwohl der Speicher einwandfrei läuft.
+> **Hinweis zum Punkt „Speicher"** im Dashboard _Betrieb & Gesundheit_: Er zeigt **nicht** den freien Plattenplatz, sondern ob der Objektspeicher **von der API aus** erreichbar ist – ein TCP-Verbindungstest auf Host und Port aus `S3_ENDPOINT`. Enthält `S3_ENDPOINT` keinen expliziten Port, gilt der Standardport des Protokolls (443 für `https://`, 80 für `http://`).
+
+#### Die zwei Adressen des Objektspeichers
+
+Im Container-Betrieb sprechen zwei Parteien mit dem Objektspeicher, und sie erreichen ihn über **verschiedene** Adressen:
+
+| Variable        | Wer nutzt sie             | Typischer Wert          | Wofür                                                            |
+| --------------- | ------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `S3_ENDPOINT`   | die API (Container-Netz)  | `http://minio:9000`     | serverseitige Aufrufe, Bucket-Anlage, GC, Abgleich, Health-Check |
+| `S3_PUBLIC_URL` | der Browser der Nutzenden | `http://nas.local:9000` | presigned Up-/Download-URLs werden gegen diese Adresse signiert  |
+
+Beides aus **einer** Variable zu bedienen ist nicht möglich, und der Versuch endet in einer Zwickmühle: Mit `http://minio:9000` allein wird der Health-Check grün, aber der Browser kann den Container-Namen nicht auflösen – Uploads scheitern. Mit `http://localhost:9000` allein funktionieren die Uploads (sofern der Browser auf demselben Gerät läuft), doch die API prüft ihr **eigenes** Loopback-Interface, findet dort nichts und meldet den Speicher als nicht erreichbar; auch serverseitige Aufrufe wie GC und Abgleich laufen dann ins Leere.
+
+Der Host geht in die SigV4-Signatur ein, ein nachträgliches Umschreiben der URL wäre also ungültig. Die API signiert presigned URLs deshalb mit einem eigenen Client gegen `S3_PUBLIC_URL`. Ist die Variable nicht gesetzt, wird `S3_ENDPOINT` verwendet – für den reinen Einzelplatz-Betrieb ohne Container genügt das.
 
 ### 10.6.1 Speicher-Buchhaltung und Abgleich
 

@@ -48,15 +48,38 @@ export class S3Service implements OnModuleInit {
     process.env.S3_ENDPOINT ??
     'http://localhost:9000'
   ).replace(/\/$/, '');
-  private readonly client = new S3Client({
-    region: 'us-east-1',
-    endpoint: this.endpoint,
-    forcePathStyle: true, // notwendig für MinIO
-    credentials: {
-      accessKeyId: process.env.S3_ACCESS_KEY ?? 'minioadmin',
-      secretAccessKey: process.env.S3_SECRET_KEY ?? 'minioadmin',
-    },
-  });
+  /** Serverseitige Aufrufe (Container → Objektspeicher) über die interne Adresse. */
+  private readonly client = S3Service.createClient(this.endpoint);
+  /**
+   * Eigener Client nur zum Signieren von presigned URLs.
+   *
+   * Diese URLs ruft der **Browser** auf – sie müssen also auf eine von aussen
+   * erreichbare Adresse zeigen, während serverseitige Aufrufe die interne Adresse
+   * brauchen. Beides aus einer Variable zu bedienen ist unmöglich: entweder ist
+   * der Health-Check rot (interne Adresse fehlt) oder der Upload scheitert
+   * (Browser kann den internen Host nicht auflösen).
+   *
+   * Ein nachträgliches Ersetzen des Hosts scheidet aus: der Host geht in die
+   * SigV4-Signatur ein, eine umgeschriebene URL wäre ungültig. Darum wird gleich
+   * gegen `S3_PUBLIC_URL` signiert. Ist die Variable nicht gesetzt, bleibt es
+   * derselbe Client wie intern (bisheriges Verhalten).
+   */
+  private readonly signer =
+    this.publicBase === this.endpoint.replace(/\/$/, '')
+      ? this.client
+      : S3Service.createClient(this.publicBase);
+
+  private static createClient(endpoint: string): S3Client {
+    return new S3Client({
+      region: 'us-east-1',
+      endpoint,
+      forcePathStyle: true, // notwendig für MinIO
+      credentials: {
+        accessKeyId: process.env.S3_ACCESS_KEY ?? 'minioadmin',
+        secretAccessKey: process.env.S3_SECRET_KEY ?? 'minioadmin',
+      },
+    });
+  }
 
   async onModuleInit(): Promise<void> {
     // Bucket beim Start sicherstellen (idempotent), Fehler nicht fatal.
@@ -122,7 +145,7 @@ export class S3Service implements OnModuleInit {
           ? Math.max(0, Math.trunc(opts.contentLength))
           : undefined,
     });
-    return getSignedUrl(this.client, cmd, { expiresIn: opts.expiresIn ?? 900 });
+    return getSignedUrl(this.signer, cmd, { expiresIn: opts.expiresIn ?? 900 });
   }
 
   /**
@@ -158,7 +181,7 @@ export class S3Service implements OnModuleInit {
           ? { ResponseContentDisposition: contentDisposition(opts.attachmentName) }
           : {}),
     });
-    return getSignedUrl(this.client, cmd, { expiresIn });
+    return getSignedUrl(this.signer, cmd, { expiresIn });
   }
 
   /** Key-Präfix für öffentlich lesbare Rich-Text-Bilder. */
