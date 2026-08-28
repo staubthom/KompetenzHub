@@ -6,6 +6,7 @@ import EvidenceSubmitPanel from '../../../components/EvidenceSubmitPanel';
 import { useToast } from '../../../components/ToastProvider';
 import { useI18n, localized, type Locale } from '../../../lib/i18n';
 import { evidence, type StudentEvidence } from '../../../lib/api';
+import { scoreBadgeClass, scoreText, scoreTier, scoreTierKey } from '../../../lib/score';
 
 type T = (k: string) => string;
 
@@ -13,17 +14,28 @@ function statusBadge(ev: StudentEvidence, t: T) {
   const sub = ev.lastSubmission;
   if (!sub) return <span className="badge b-archived">{t('status.OPEN')}</span>;
   switch (sub.status) {
-    case 'GRADED':
+    case 'GRADED': {
+      // Farbe nach erreichtem Punkteanteil, Punktzahl als „X/max" (lib/score.ts).
+      const points = scoreText(sub.points, ev.maxPoints);
+      const tier = scoreTier(sub.points, ev.maxPoints);
       return (
-        <span className="badge b-published">
+        <span
+          className={`badge ${scoreBadgeClass(sub.points, ev.maxPoints)}`}
+          title={tier ? t(scoreTierKey(tier)) : undefined}
+        >
           ✓ {t('status.GRADED')}
-          {sub.points != null ? ` · ${sub.points} P` : ''}
+          {points && <span className="chip-score">{points}</span>}
         </span>
       );
+    }
     case 'REJECTED':
-      return <span className="badge b-rejected">↩ {t('status.REJECTED')}</span>;
+      return (
+        <span className="badge b-rejected badge-status-rejected">↩ {t('status.REJECTED')}</span>
+      );
     case 'SUBMITTED':
-      return <span className="badge b-draft">⏳ {t('status.SUBMITTED')}</span>;
+      return (
+        <span className="badge b-draft badge-status-submitted">⏳ {t('status.SUBMITTED')}</span>
+      );
     default:
       return <span className="badge b-archived">{t(`status.${sub.status}`)}</span>;
   }

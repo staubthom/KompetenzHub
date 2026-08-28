@@ -818,6 +818,8 @@ export interface ActivePathStep {
     status: 'OPEN' | 'SUBMITTED' | 'GRADED' | 'REJECTED';
     dueAt: string | null;
     maxPoints: number | null;
+    /** Erreichte Punkte der letzten Bewertung (null = noch nicht bewertet). */
+    points: number | null;
   }[];
 }
 

@@ -7,6 +7,7 @@ import EvidenceSubmitPanel from '../../../components/EvidenceSubmitPanel';
 import { useToast } from '../../../components/ToastProvider';
 import { useI18n, localized, type Locale } from '../../../lib/i18n';
 import { evidence as evidenceApi, type StudentEvidence } from '../../../lib/api';
+import { scoreBadgeClass, scoreText, scoreTier, scoreTierKey } from '../../../lib/score';
 
 type T = (key: string, params?: Record<string, string | number>) => string;
 
@@ -16,8 +17,8 @@ type Bucket = (typeof BUCKETS)[number];
 
 const STATUS_BADGE: Record<string, string> = {
   GRADED: 'b-published',
-  SUBMITTED: 'b-draft',
-  REJECTED: 'b-rejected',
+  SUBMITTED: 'b-draft badge-status-submitted',
+  REJECTED: 'b-rejected badge-status-rejected',
   OPEN: 'b-archived',
 };
 
@@ -150,6 +151,12 @@ function EvidenceRow({
   const state = done ? 'is-done' : overdue ? 'is-overdue' : soon ? 'is-soon' : '';
   const sub = ev.lastSubmission;
   const time = ev.dueAt ? timeLabel(ev.dueAt, locale, t) : null;
+  // Bewertete Nachweise: Punktzahl „X/max" direkt im Badge, Farbe nach Anteil.
+  const graded = status === 'GRADED';
+  const points = graded ? scoreText(sub?.points, ev.maxPoints) : null;
+  const tier = graded ? scoreTier(sub?.points, ev.maxPoints) : null;
+  const badgeClass = graded ? scoreBadgeClass(sub?.points, ev.maxPoints) : STATUS_BADGE[status];
+  const scoreHint = tier ? t(scoreTierKey(tier)) : undefined;
 
   return (
     <div className={`due-row ${state}`}>
@@ -184,9 +191,9 @@ function EvidenceRow({
         {done && status === 'SUBMITTED' && (
           <span className="due-rest">{t('due.pendingReview')}</span>
         )}
-        <span className={`badge ${STATUS_BADGE[status]}`}>
+        <span className={`badge ${badgeClass}`} title={scoreHint}>
           {t(`pathstatus.${status}`)}
-          {status === 'GRADED' && sub?.points != null ? ` · ${sub.points} P` : ''}
+          {points && <span className="chip-score">{points}</span>}
         </span>
         {!done && (
           <button className={`btn sm ${overdue || soon ? 'primary' : ''}`} onClick={onOpen}>

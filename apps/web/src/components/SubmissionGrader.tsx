@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useToast } from './ToastProvider';
 import { useI18n, localized, levelLabel } from '../lib/i18n';
 import { submissions, type SubmissionDetail, type AiAssessment } from '../lib/api';
+import { scoreBadgeClass, scoreTier, scoreTierKey } from '../lib/score';
 import { isMarkdownFile, openMarkdownViewer } from '../lib/markdown-view';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -159,6 +160,9 @@ export default function SubmissionGrader({
   const levels = sub.levels ?? [];
   const max = sub.evidence.maxPoints ? Number(sub.evidence.maxPoints) : null;
   const pct = max && points !== '' ? Math.round((Number(points) / max) * 100) : null;
+  // Prozentbadge in der Skala der Lernenden-Ansichten einfärben (grün → rot).
+  const tier = points !== '' ? scoreTier(points, max) : null;
+  const scoreHint = tier ? t(scoreTierKey(tier)) : undefined;
   const content = sub.content ?? {};
   // Alle eingereichten/angefügten Dateien (Mehrfach). Fallback auf die Einzeldatei.
   const files =
@@ -449,7 +453,12 @@ export default function SubmissionGrader({
                       {t('bw.max')} ({max})
                     </button>
                   )}
-                  {pct != null && <span className="badge b-published">{pct}%</span>}
+                  {pct != null && (
+                    // Gleiche Punkteskala wie in den Lernenden-Ansichten (lib/score.ts).
+                    <span className={`badge ${scoreBadgeClass(points, max)}`} title={scoreHint}>
+                      {pct}%
+                    </span>
+                  )}
                 </div>
               </label>
 

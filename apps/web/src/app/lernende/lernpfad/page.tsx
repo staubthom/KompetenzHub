@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import AppShell from '../../../components/AppShell';
 import EvidenceSubmitPanel from '../../../components/EvidenceSubmitPanel';
+import ScoreLegend from '../../../components/ScoreLegend';
 import { useToast } from '../../../components/ToastProvider';
 import { useI18n, localized, levelLabel } from '../../../lib/i18n';
+import { chipStatusClass, pointsLabel, scoreTitle } from '../../../lib/score';
 import {
   classes,
   learningPaths,
@@ -223,19 +225,23 @@ export default function LernpfadPage() {
                                 !!ev.dueAt &&
                                 new Date(ev.dueAt) < new Date() &&
                                 ev.status !== 'GRADED';
+                              // Chipfarbe bewerteter Nachweise nach Punkteanteil.
+                              const ptsText = pointsLabel(t, ev.status, ev.points, ev.maxPoints);
                               return (
                                 <button
                                   key={ev.id}
-                                  className={`evidence-chip evidence-chip-btn chip-${ev.status.toLowerCase()}`}
-                                  title={`${t(`pathstatus.${ev.status}`)}: ${localized(ev.title, locale)}`}
+                                  className={`evidence-chip evidence-chip-btn ${chipStatusClass(ev.status, ev.points, ev.maxPoints)}`}
+                                  title={`${scoreTitle(t, t(`pathstatus.${ev.status}`), ev.status, ev.points, ev.maxPoints)}: ${localized(ev.title, locale)}`}
                                   onClick={() => void openEvidenceDetail(ev.id)}
                                 >
                                   {chipIcon(ev.status)} {localized(ev.title, locale)}
-                                  {(ev.maxPoints != null || ev.dueAt) && (
+                                  {(ptsText || ev.dueAt) && (
                                     <span className="chip-meta">
-                                      {ev.maxPoints != null && (
-                                        <span className="chip-meta-pts">
-                                          {ev.maxPoints} {t('common.points')}
+                                      {ptsText && (
+                                        <span
+                                          className={`chip-meta-pts${ev.status === 'GRADED' ? ' chip-score' : ''}`}
+                                        >
+                                          {ptsText}
                                         </span>
                                       )}
                                       {ev.dueAt && (
@@ -256,6 +262,7 @@ export default function LernpfadPage() {
                 );
               })}
             </div>
+            <ScoreLegend />
           </div>
         </>
       )}

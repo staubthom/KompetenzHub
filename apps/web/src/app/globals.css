@@ -29,6 +29,21 @@
   --st-submitted-fg: #b45309;
   --st-graded-fg: #166534;
   --st-rejected-fg: #b91c1c;
+
+  /* Bewertungsskala: Farbe nach erreichtem Punkteanteil (siehe lib/score.ts)
+     good ≥ 80 % · pass ≥ 60 % · weak ≥ 40 % · fail < 40 % */
+  --sc-good: #166534;
+  --sc-good-bg: #dcfce7;
+  --sc-good-bd: #22c55e;
+  --sc-pass: #3f6212;
+  --sc-pass-bg: #ecfccb;
+  --sc-pass-bd: #84cc16;
+  --sc-weak: #9a3412;
+  --sc-weak-bg: #ffedd5;
+  --sc-weak-bd: #f97316;
+  --sc-fail: #b91c1c;
+  --sc-fail-bg: #fee2e2;
+  --sc-fail-bd: #ef4444;
 }
 
 [data-theme='dark'] {
@@ -48,6 +63,19 @@
   --st-submitted-fg: #fcd34d;
   --st-graded-fg: #4ade80;
   --st-rejected-fg: #fca5a5;
+
+  --sc-good: #4ade80;
+  --sc-good-bg: #052e16;
+  --sc-good-bd: #16a34a;
+  --sc-pass: #bef264;
+  --sc-pass-bg: #1a2e05;
+  --sc-pass-bd: #65a30d;
+  --sc-weak: #fdba74;
+  --sc-weak-bg: #431407;
+  --sc-weak-bd: #ea580c;
+  --sc-fail: #fca5a5;
+  --sc-fail-bg: #450a0a;
+  --sc-fail-bd: #dc2626;
 }
 
 [data-theme='gray'] {
@@ -1451,11 +1479,15 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
 }
+/* Titel nimmt den freien Platz, damit Zusatzinfos (z. B. Punktestand) rechts
+   neben dem Schliessen-Knopf stehen und nicht mittig einrasten. */
 .modal-head h2 {
   margin: 0;
+  flex: 1;
   font-size: 1rem;
 }
 .modal-body {
@@ -1508,6 +1540,10 @@ a {
 .chip-meta .overdue {
   font-weight: 700;
 }
+/* Bei bewerteten Nachweisen ist die Punktzahl die Kernaussage – volle Deckkraft. */
+.chip-meta:has(.chip-score) {
+  opacity: 1;
+}
 /* Eckdaten (Punkte/Frist) im Abgabe-Dialog */
 .evidence-facts {
   display: flex;
@@ -1544,18 +1580,113 @@ a {
   font-size: 14px;
   font-weight: 600;
 }
-/* Chip-Farbe je Einreichungsstatus (Lernenden-Matrix) */
-.chip-submitted {
+/* Chip-Farbe je Einreichungsstatus (Lernenden-Matrix).
+   Damit die Zustände auch ohne Farbe unterscheidbar bleiben, hat jeder Zustand
+   zusätzlich eine eigene Rahmenform: bewertet = durchgezogen, eingereicht =
+   gestrichelt, zurückgewiesen = schraffiert mit Balken links. */
+.evidence-chip {
+  border: 1px solid transparent;
+}
+.evidence-chip.chip-submitted {
   background: var(--st-submitted-bg);
-  color: var(--st-submitted);
+  color: var(--st-submitted-fg);
+  border: 1px dashed var(--st-submitted);
 }
-.chip-graded {
+.evidence-chip.chip-graded {
   background: var(--st-graded-bg);
-  color: var(--st-graded);
+  color: var(--st-graded-fg);
+  border: 1px solid var(--st-graded);
 }
-.chip-rejected {
-  background: var(--st-rejected-bg);
-  color: var(--st-rejected);
+.evidence-chip.chip-rejected {
+  background-color: var(--st-rejected-bg);
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 5px,
+    color-mix(in srgb, var(--st-rejected) 22%, transparent) 5px 10px
+  );
+  color: var(--st-rejected-fg);
+  border: 1px solid var(--st-rejected);
+  border-left-width: 4px;
+}
+
+/* Bewertete Nachweise: Farbe nach erreichtem Punkteanteil (lib/score.ts). */
+.evidence-chip.chip-score-good {
+  background: var(--sc-good-bg);
+  color: var(--sc-good);
+  border: 1px solid var(--sc-good-bd);
+}
+.evidence-chip.chip-score-pass {
+  background: var(--sc-pass-bg);
+  color: var(--sc-pass);
+  border: 1px solid var(--sc-pass-bd);
+}
+.evidence-chip.chip-score-weak {
+  background: var(--sc-weak-bg);
+  color: var(--sc-weak);
+  border: 1px solid var(--sc-weak-bd);
+}
+.evidence-chip.chip-score-fail {
+  background: var(--sc-fail-bg);
+  color: var(--sc-fail);
+  border: 1px solid var(--sc-fail-bd);
+}
+/* Punktzahl „12/15" im Chip – hebt sich über die aktuelle Chipfarbe ab.
+   Aufhellen über --surface statt über currentColor, damit der AA-Kontrast der
+   Schrift auf der Pille erhalten bleibt (hell wie dunkel). */
+.chip-score {
+  padding: 0 5px;
+  border-radius: 999px;
+  font-weight: 800;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+}
+
+/* Badge-Variante derselben Skala (Terminliste, Meine Nachweise). */
+.badge.badge-score-good {
+  background: var(--sc-good-bg);
+  color: var(--sc-good);
+  box-shadow: inset 0 0 0 1px var(--sc-good-bd);
+}
+.badge.badge-score-pass {
+  background: var(--sc-pass-bg);
+  color: var(--sc-pass);
+  box-shadow: inset 0 0 0 1px var(--sc-pass-bd);
+}
+.badge.badge-score-weak {
+  background: var(--sc-weak-bg);
+  color: var(--sc-weak);
+  box-shadow: inset 0 0 0 1px var(--sc-weak-bd);
+}
+.badge.badge-score-fail {
+  background: var(--sc-fail-bg);
+  color: var(--sc-fail);
+  box-shadow: inset 0 0 0 1px var(--sc-fail-bd);
+}
+/* Eingereicht/zurückgewiesen in den Lernenden-Listen klar von der Punkteskala
+   abgrenzen – bewusst nur dort, nicht bei allen b-draft/b-rejected-Badges. */
+.badge.badge-status-submitted {
+  box-shadow: inset 0 0 0 1px var(--st-submitted);
+}
+.badge.badge-status-rejected {
+  box-shadow: inset 0 0 0 1px var(--st-rejected);
+}
+
+/* Legende zur Bewertungsskala (Matrix & Lernpfad) */
+.score-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.score-legend .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
 }
 .evidence-add {
   font-size: 11px;

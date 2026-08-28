@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppShell from '../../components/AppShell';
 import EvidenceSubmitPanel from '../../components/EvidenceSubmitPanel';
+import ScoreLegend from '../../components/ScoreLegend';
 import { useToast } from '../../components/ToastProvider';
 import { useI18n, localized, levelLabel } from '../../lib/i18n';
+import { chipStatusClass, pointsLabel, scoreTitle } from '../../lib/score';
 import {
   classes,
   matrix as matrixApi,
@@ -286,28 +288,35 @@ export default function LernendeMatrixPage() {
                                 style={{ borderTop: 'none', padding: '8px 0 0' }}
                               >
                                 {evidences.map((e) => {
-                                  const st = e.evidence.submissions?.[0]?.status;
+                                  const sub = e.evidence.submissions?.[0];
+                                  const st = sub?.status;
                                   const maxPoints = e.evidence.maxPoints
                                     ? Number(e.evidence.maxPoints)
                                     : null;
+                                  // Bewertete Nachweise werden nach Punkteanteil
+                                  // eingefärbt (grün → rot), siehe lib/score.ts.
+                                  const points = sub?.points ?? null;
+                                  const ptsText = pointsLabel(t, st, points, maxPoints);
                                   const due = e.evidence.dueAt;
                                   const overdue =
                                     !!due && new Date(due) < new Date() && st !== 'GRADED';
                                   return (
                                     <button
                                       key={e.evidence.id}
-                                      className={`evidence-chip evidence-chip-btn${st ? ` chip-${st.toLowerCase()}` : ''}`}
-                                      title={`${chipStatusLabel(st)}: ${localized(e.evidence.title, locale)}`}
+                                      className={`evidence-chip evidence-chip-btn ${chipStatusClass(st, points, maxPoints)}`}
+                                      title={`${scoreTitle(t, chipStatusLabel(st), st, points, maxPoints)}: ${localized(e.evidence.title, locale)}`}
                                       onClick={() => {
                                         void openEvidenceDetail(e.evidence.id);
                                       }}
                                     >
                                       {chipIcon(st)} {localized(e.evidence.title, locale)}
-                                      {(maxPoints != null || due) && (
+                                      {(ptsText || due) && (
                                         <span className="chip-meta">
-                                          {maxPoints != null && (
-                                            <span className="chip-meta-pts">
-                                              {maxPoints} {t('common.points')}
+                                          {ptsText && (
+                                            <span
+                                              className={`chip-meta-pts${st === 'GRADED' ? ' chip-score' : ''}`}
+                                            >
+                                              {ptsText}
                                             </span>
                                           )}
                                           {due && (
@@ -329,6 +338,7 @@ export default function LernendeMatrixPage() {
                   ))}
                 </tbody>
               </table>
+              <ScoreLegend />
             </div>
           )}
         </div>

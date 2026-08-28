@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import ScoreLegend from './ScoreLegend';
 import SubmissionGrader from './SubmissionGrader';
 import TeacherAttachGrader from './TeacherAttachGrader';
 import { useToast } from './ToastProvider';
 import { useI18n, localized, levelLabel } from '../lib/i18n';
+import { chipStatusClass, pointsLabel, scoreTitle } from '../lib/score';
 import {
   matrix as matrixApi,
   type MatrixResponse,
@@ -24,6 +26,15 @@ function chipIcon(status?: string): string {
     default:
       return '📎';
   }
+}
+
+/** Kurzes Abgabedatum (TT.MM.JJ) für die Chip-Anzeige – wie in der Lernenden-Matrix. */
+function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+  });
 }
 
 /**
@@ -91,6 +102,26 @@ export default function StudentMatrixViewer({
   // Spalten der Matrix: frei definierte Gütestufen (beliebig viele).
   const levels = matrix?.matrix?.levels ?? [];
 
+  // Punkte-Zusammenfassung wie in der Lernenden-Matrix: bereits bewertete vs.
+  // total mögliche Punkte. Nachweise können an mehreren Feldern hängen → entdoppeln.
+  const pointsSummary = useMemo(() => {
+    const seen = new Set<string>();
+    let total = 0;
+    let earned = 0;
+    for (const band of bands) {
+      for (const field of band.fields) {
+        for (const e of field.evidences ?? []) {
+          if (seen.has(e.evidence.id)) continue;
+          seen.add(e.evidence.id);
+          if (e.evidence.maxPoints) total += Number(e.evidence.maxPoints);
+          const sub = e.evidence.submissions?.[0];
+          if (sub?.status === 'GRADED' && sub.points != null) earned += Number(sub.points);
+        }
+      }
+    }
+    return { total, earned, hasPoints: total > 0 };
+  }, [bands]);
+
   return (
     <div className="modal-overlay">
       <div
@@ -105,6 +136,11 @@ export default function StudentMatrixViewer({
             {displayName}
             {matrix?.module ? ` · ${t('common.module')} ${matrix.module.number}` : ''}
           </h2>
+          {pointsSummary.hasPoints && !gradingSubId && !attachView && (
+            <span className="badge b-published" title={t('mx.pointsSummaryHint')}>
+              ✓ {pointsSummary.earned} / {pointsSummary.total} {t('common.points')}
+            </span>
+          )}
           <button className="btn-icon" title={t('common.close')} onClick={onClose}>
             ✕
           </button>
@@ -215,17 +251,24 @@ export default function StudentMatrixViewer({
                                 {evidences.map((e) => {
                                   const sub = e.evidence.submissions?.[0];
                                   const st = sub?.status;
+                                  // Gleiche Punkteskala wie in der Lernenden-Ansicht.
+                                  const maxPoints = e.evidence.maxPoints;
+                                  const points = sub?.points ?? null;
+                                  const ptsText = pointsLabel(t, st, points, maxPoints);
+                                  const due = e.evidence.dueAt;
+                                  const overdue =
+                                    !!due && new Date(due) < new Date() && st !== 'GRADED';
                                   const teacherAttached =
                                     e.evidence.config?.allowTeacherAttached === true;
                                   const title = teacherAttached
                                     ? `📎 ${t('ta.openLabel')}`
                                     : sub
-                                      ? `${chipStatusLabel(st)} · ${t('cl.openGrading')}`
+                                      ? `${scoreTitle(t, chipStatusLabel(st), st, points, maxPoints)} · ${t('cl.openGrading')}`
                                       : t('cl.notSubmittedYet');
                                   return (
                                     <button
                                       key={e.evidence.id}
-                                      className={`evidence-chip evidence-chip-btn${st ? ` chip-${st.toLowerCase()}` : ''}`}
+                                      className={`evidence-chip evidence-chip-btn ${chipStatusClass(st, points, maxPoints)}`}
                                       title={title}
                                       onClick={() => {
                                         if (teacherAttached) {
@@ -246,6 +289,29 @@ export default function StudentMatrixViewer({
                                       }}
                                     >
                                       {chipIcon(st)} {localized(e.evidence.title, locale)}
+                                      {/* Lehrpersonen sehen auch noch nicht
+                                          freigegebene Nachweise – kennzeichnen,
+                                          damit klar ist, was die lernende Person
+                                          (noch) nicht sieht. */}
+                                      {!e.evidence.isVisible && (
+                                        <span className="ev-hidden"> {t('me.hidden')}</span>
+                                      )}
+                                      {(ptsText || due) && (
+                                        <span className="chip-meta">
+                                          {ptsText && (
+                                            <span
+                                              className={`chip-meta-pts${st === 'GRADED' ? ' chip-score' : ''}`}
+                                            >
+                                              {ptsText}
+                                            </span>
+                                          )}
+                                          {due && (
+                                            <span className={overdue ? 'overdue' : undefined}>
+                                              📅 {shortDate(due)}
+                                            </span>
+                                          )}
+                                        </span>
+                                      )}
                                     </button>
                                   );
                                 })}
@@ -258,6 +324,7 @@ export default function StudentMatrixViewer({
                   ))}
                 </tbody>
               </table>
+              <ScoreLegend />
             </div>
           )}
         </div>

@@ -11,6 +11,8 @@ interface PathEvidenceView {
   status: FieldStatus;
   dueAt: string | null;
   maxPoints: number | null;
+  /** Erreichte Punkte der letzten Bewertung (null = noch nicht/ohne Punkte bewertet). */
+  points: number | null;
 }
 
 @Injectable()
@@ -208,7 +210,8 @@ export class LearningPathsService {
               where: { enrollment: { userId } },
               orderBy: { createdAt: 'desc' },
               take: 1,
-              select: { status: true },
+              // Punkte: färben den Nachweis-Chip in der Lernenden-Ansicht ein.
+              select: { status: true, points: true },
             },
       },
     });
@@ -217,8 +220,11 @@ export class LearningPathsService {
 
     const collect = new Map<string, SubmissionStatus[]>();
     for (const ev of evidences) {
-      const last = isTeacher ? undefined : ev.submissions?.[0]?.status;
+      const lastSub = isTeacher ? undefined : ev.submissions?.[0];
+      const last = lastSub?.status;
       const evStatus: FieldStatus = (last as FieldStatus | undefined) ?? 'OPEN';
+      const points =
+        evStatus === 'GRADED' && lastSub?.points != null ? Number(lastSub.points) : null;
       for (const f of ev.fields) {
         const entry = result.get(f.fieldId);
         if (!entry) continue; // Feld nicht im Pfad
@@ -228,6 +234,7 @@ export class LearningPathsService {
           status: evStatus,
           dueAt: ev.dueAt ? ev.dueAt.toISOString() : null,
           maxPoints: ev.maxPoints != null ? Number(ev.maxPoints) : null,
+          points,
         });
         const arr = collect.get(f.fieldId) ?? [];
         if (last) arr.push(last);

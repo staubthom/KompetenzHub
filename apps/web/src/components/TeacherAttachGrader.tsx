@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useToast } from './ToastProvider';
 import { useI18n, levelLabel } from '../lib/i18n';
 import { isMarkdownFile, openMarkdownViewer } from '../lib/markdown-view';
+import { scoreBadgeClass, scoreTier, scoreTierKey } from '../lib/score';
 import TrashIcon from './TrashIcon';
 import {
   evidence,
@@ -167,6 +168,9 @@ export default function TeacherAttachGrader({
 
   const max = maxPoints;
   const pct = max != null && points !== '' ? Math.round((Number(points) / max) * 100) : null;
+  // Prozentbadge in der Skala der Lernenden-Ansichten einfärben (grün → rot).
+  const tier = points !== '' ? scoreTier(points, max) : null;
+  const scoreHint = tier ? t(scoreTierKey(tier)) : undefined;
 
   return (
     <>
@@ -334,7 +338,12 @@ export default function TeacherAttachGrader({
                   {t('bw.max')} ({max})
                 </button>
               )}
-              {pct != null && <span className="badge b-published">{pct}%</span>}
+              {pct != null && (
+                // Gleiche Punkteskala wie in den Lernenden-Ansichten (lib/score.ts).
+                <span className={`badge ${scoreBadgeClass(points, max)}`} title={scoreHint}>
+                  {pct}%
+                </span>
+              )}
             </div>
           </label>
 
